@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.14
+
+#### 🏠 Internal
+
+- Updated cross-spawn, a build dependency, to 7.1.2 ([#113](https://github.com/brain-bbqs/bbqs-uploader/pull/113))
+
 ## 1.3.13
 
 #### 🚀 Enhancement
