@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.15
+
+#### 🏠 Internal
+
+- Updated Vite, the build tool, to 8.4.4 ([#115](https://github.com/brain-bbqs/bbqs-uploader/pull/115))
+
+## 1.3.14
+
+#### 🏠 Internal
+
+- Updated cross-spawn, a build dependency, to 7.1.2 ([#113](https://github.com/brain-bbqs/bbqs-uploader/pull/113))
+
 ## 1.3.13
 
 #### 🚀 Enhancement
