@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.16
+
+#### 🐛 Bug Fix
+
+- Stopped a background request that could only fail, sent when an upload was blocked because you were signed out ([#116](https://github.com/brain-bbqs/bbqs-uploader/pull/116))
+
+#### 🏠 Internal
+
+- Moved to Node.js 26 and current major versions of the development tools, with quarterly npm updates through Dependabot and type-checked tests ([#116](https://github.com/brain-bbqs/bbqs-uploader/pull/116))
+
 ## 1.3.15
 
 #### 🏠 Internal

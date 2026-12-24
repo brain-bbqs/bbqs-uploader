@@ -56,7 +56,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
 
       - name: Install dependencies
@@ -107,7 +107,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
 
       - name: Install the Chromatic CLI
@@ -138,6 +138,9 @@ jobs:
             --storybook-build-dir "$RUNNER_TEMP/storybook-static"
             # Changes are reviewed in Chromatic, from its status check, not by failing this run.
             --exit-zero-on-changes
+            # Every test is snapshotted: nothing ties an archived page to the source files behind it, so
+            # TurboSnap has nothing to trace. From version 19 on, the CLI runs it unless told not to.
+            --no-only-changed
           )
           if [[ "$AUTO_ACCEPT" == true ]]; then
             args+=(--auto-accept-changes)
