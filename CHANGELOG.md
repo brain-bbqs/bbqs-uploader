@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.18
+
+#### 🚀 Enhancement
+
+- Kept the dataset's record of transfer speeds and failed files up to date while an upload runs, so an upload that is interrupted still leaves one behind ([#120](https://github.com/brain-bbqs/bbqs-uploader/pull/120))
+
 ## 1.3.17
 
 #### 🐛 Bug Fix
