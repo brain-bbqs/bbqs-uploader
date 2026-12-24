@@ -14,6 +14,7 @@
 | `?test&mock_upload=25`                  | A nested batch of 25 fake files, scanning then uploading                | [Open](https://upload.brain-bbqs.org/?test&mock_upload=25)                  |
 | `?test&mock_upload=25&remote_listing=8` | Same, with 8 files faked as already on the archive (one "Changed")      | [Open](https://upload.brain-bbqs.org/?test&mock_upload=25&remote_listing=8) |
 | `?test&mock_upload=25&remote_listing=0` | Staged files against an empty dataset: "Nothing uploaded yet" banner    | [Open](https://upload.brain-bbqs.org/?test&mock_upload=25&remote_listing=0) |
+| `?test&mock_upload=25&slow_transfer`    | The mock batch, uploading for longer, with the slow-transfer hint       | [Open](https://upload.brain-bbqs.org/?test&mock_upload=25&slow_transfer)    |
 | `?test&remote_listing=12`               | Read-only "Load from EMBER" browse of 12 fake archive files             | [Open](https://upload.brain-bbqs.org/?test&remote_listing=12)               |
 | `?test&remote_listing=0`                | Read-only browse of an empty dataset ("currently empty" banner)         | [Open](https://upload.brain-bbqs.org/?test&remote_listing=0)                |
 | `?test&signed_out`                      | The page as a signed-out visitor sees it, regardless of your real state | [Open](https://upload.brain-bbqs.org/?test&signed_out)                      |
@@ -31,6 +32,8 @@ Adding `&human_subjects` to any `num_datasets` injection marks every fake datase
 `mock_upload=N` stages `N` fake files (10 MB-100 GB each) nested randomly across folders, ready for the include/exclude tree; clicking "Upload" animates the Scanning bar and then the Uploading bar.
 No bytes are read, hashed, or sent anywhere.
 While it's active, every file (including a genuinely dropped one) runs through the same simulated timers, so don't combine this with a real upload.
+
+Adding `&slow_transfer` to `mock_upload=N` shows the hint about a slow upload while the mock files upload, and makes those uploads take ten times as long, so there is time to look at it. It has no effect without `mock_upload`. In real usage the hint follows the speed over the last minute; `SLOW_TRANSFER` in `src/lib/slow-transfer.ts` holds every limit it depends on.
 
 `remote_listing=N` fabricates the archive's `sourcedata/raw/` contents instead of asking EMBER. With staged files (combined with `mock_upload=N` or a genuinely picked folder), it drives the "already on EMBER" diff: the first `N` staged files (by path) are reported as already uploaded, with the first of them at a different size so one row shows "Changed" (and stays selected for replacement) while the rest show "Uploaded" (and start deselected); `remote_listing=0` previews the nothing-uploaded-yet banner. With nothing staged, it instead auto-opens the read-only "Load from EMBER" browse over `N` fabricated archive files (add `num_datasets=1` to also preview the button in the Dataset card that triggers it for real).
 

@@ -25,6 +25,8 @@
   color: inherit;
   text-align: left;
   cursor: pointer;
+  /* Shows the card's top edge as well when the slow-transfer hint scrolls here. */
+  scroll-margin-top: 1.5rem;
 }
 .speed-tips-heading {
   margin: 0;
@@ -778,6 +780,26 @@
   font-size: 0.74rem;
   font-weight: 500;
   color: var(--muted);
+}
+
+/* One line of advice while a transfer runs slowly, below the bars it is about. */
+.slow-transfer-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-top: 0.9rem;
+  padding: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--warn-soft);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+/* Grows from a phone-sized basis, so the button keeps to the right of the text where both fit and
+   drops below it where they do not. */
+.slow-transfer-hint > span {
+  flex: 1 1 14rem;
 }
 
 .progress-summary-footer {

@@ -1,11 +1,14 @@
 // Isolated stories for the "?test&mock_upload=N" live test injection documented in
 // docs/README.md -- a snapshot of the scanning/uploading UI mid-flight against a nested batch of
 // fake files, in both color themes. Paste e.g. "?test&mock_upload=25" into the running app's
-// address bar to see the real (animated) thing.
+// address bar to see the real (animated) thing, or "?test&mock_upload=25&slow_transfer" for the
+// variant with the slow-transfer hint.
 import { humanSize } from "@brain-bbqs/utils";
-import { buildTree, sumSize, type TreeNode } from "../../src/lib/fileTree";
+import { buildTree, sumSize, type DroppedFile, type TreeNode } from "../../src/lib/fileTree";
 import { generateMockDroppedFiles } from "../../src/lib/mockUpload";
+import { slowTransferMessage, type SlowTransfer } from "../../src/lib/slow-transfer";
 import { createFileRow, type FileRow } from "../../src/ui/fileRow";
+import { localFolderFixture } from "../fixtures";
 import { withCard, withTheme } from "../utils";
 
 // A trimmed-down, synchronous stand-in for src/ui/fileTree.ts's renderFileTree() -- unneeded here
@@ -44,6 +47,7 @@ function progressPhaseMarkup(opts: {
   eta: string;
   filesDone: number;
   filesTotal: number;
+  hint?: string;
 }): string {
   return `
     <div class="progress-phase progress-phase--${opts.kind}">
@@ -73,15 +77,43 @@ function progressPhaseMarkup(opts: {
           <span class="progress-chip-value">${opts.filesDone}<span class="progress-chip-sub"> of ${opts.filesTotal}</span></span>
         </div>
       </div>
+      ${opts.hint ?? ""}
     </div>
   `;
 }
 
-function buildMockUploadPanel(): HTMLElement {
+/** What sets the stories apart: six files, and how their upload is going. */
+interface UploadState {
+  entries: DroppedFile[];
+  rate: string;
+  eta: string;
+  hint?: string;
+}
+
+function midTransfer(): UploadState {
+  return { entries: generateMockDroppedFiles(6), rate: "180 MB/s", eta: "~46 seconds" };
+}
+
+// On fixed files rather than random ones, so that every visual snapshot shows the same.
+function slowTransfer(): UploadState {
+  const slow: SlowTransfer = { side: "network", bytesPerSec: 4 * 1024 * 1024 };
+  return {
+    entries: localFolderFixture().slice(2, 8),
+    rate: `${humanSize(slow.bytesPerSec)}/s`,
+    eta: "~8 hours 8 minutes",
+    hint: `
+      <div class="slow-transfer-hint">
+        <span>${slowTransferMessage(slow)}</span>
+        <button type="button" class="mini-btn">See recommendations</button>
+      </div>
+    `,
+  };
+}
+
+function buildMockUploadPanel({ entries, rate, eta, hint }: UploadState): HTMLElement {
   const wrap = document.createElement("section");
   wrap.className = "card";
 
-  const entries = generateMockDroppedFiles(6);
   const totalSize = entries.reduce((sum, e) => sum + e.file.size, 0);
 
   wrap.innerHTML = `
@@ -105,10 +137,11 @@ function buildMockUploadPanel(): HTMLElement {
         doneLabel: "Uploaded",
         done: humanSize(totalSize * 0.42),
         total: humanSize(totalSize),
-        rate: "180 MB/s",
-        eta: "~46 seconds",
+        rate,
+        eta,
         filesDone: 2,
         filesTotal: 6,
+        hint,
       })}
       <div class="progress-summary-footer">
         <span>2 done</span>
@@ -147,10 +180,20 @@ export default {
 
 export const MidTransferLight = {
   name: "Mid-transfer (light)",
-  render: () => withTheme("light", buildMockUploadPanel),
+  render: () => withTheme("light", () => buildMockUploadPanel(midTransfer())),
 };
 
 export const MidTransferDark = {
   name: "Mid-transfer (dark)",
-  render: () => withTheme("dark", buildMockUploadPanel),
+  render: () => withTheme("dark", () => buildMockUploadPanel(midTransfer())),
+};
+
+export const SlowTransferLight = {
+  name: "Slow transfer hint (light)",
+  render: () => withTheme("light", () => buildMockUploadPanel(slowTransfer())),
+};
+
+export const SlowTransferDark = {
+  name: "Slow transfer hint (dark)",
+  render: () => withTheme("dark", () => buildMockUploadPanel(slowTransfer())),
 };

@@ -43,6 +43,7 @@ import {
 import { createHashPool } from "./lib/etag-worker";
 import { openChecksumCache, checksumCacheKey } from "./lib/checksum-cache";
 import { planParts } from "./lib/etag";
+import { createSlowTransferMonitor, slowTransferMessage, type SlowTransfer } from "./lib/slow-transfer";
 import { settingsStore, THEME_KEY, loadSpeedTipsCollapsed, saveSpeedTipsCollapsed } from "./lib/settings";
 import { startLogin, handleRedirectCallback, ensureFreshToken, revokeToken } from "./lib/oauth";
 import { generateMockDroppedFiles, mockPhaseDurationMs, simulateProgress } from "./lib/mockUpload";
@@ -158,6 +159,11 @@ function registerHashJob(
       // hashed before settling; a partial scan still records the rate it managed up to that point.
       const stats = fileStats.get(file);
       const bytesDone = lastHashBytes.get(file) ?? 0;
+      if (hashJobs.has(file)) {
+        hashBytesGivenUp += file.size - bytesDone;
+        // It will not be sent either, and the upload queue may only get to it much later.
+        uploadBytesGivenUp += file.size;
+      }
       if (stats && bytesDone > 0) {
         const durationSec = (performance.now() - checksumStarted) / 1000;
         stats.checksum = {
@@ -242,6 +248,17 @@ function startMockHashing(file: File, row: FileRow): HashJob {
   );
 }
 
+// Debug-only escape hatch for looking at the slow-transfer hint: "?test&mock_upload=N&slow_transfer"
+// shows it for as long as the mock files upload, and gives those more time than usual. No effect on
+// a real upload; see docs/README.md.
+function readTestSlowTransferOverride(): boolean {
+  const params = new URLSearchParams(window.location.search);
+  return params.has("test") && params.has("slow_transfer");
+}
+const slowTransferPreview = readTestSlowTransferOverride();
+const SLOW_PREVIEW: SlowTransfer = { side: "network", bytesPerSec: 4 * 1024 * 1024 };
+const SLOW_PREVIEW_STRETCH = 10;
+
 // Mock counterpart to uploadFile(): animates the "Uploading" phase instead of hitting the real
 // API, always finishing as "Done" unless cancelled — there's no real network to fail against.
 async function mockUploadFile(
@@ -256,7 +273,8 @@ async function mockUploadFile(
     await hashJob.promise;
     row.setProgress(0);
     row.setBadge("Uploading", "upload");
-    await simulateProgress(file.size, mockPhaseDurationMs(file.size), abort.signal, (bytesDone) => {
+    const durationMs = mockPhaseDurationMs(file.size) * (slowTransferPreview ? SLOW_PREVIEW_STRETCH : 1);
+    await simulateProgress(file.size, durationMs, abort.signal, (bytesDone) => {
       const fraction = file.size > 0 ? bytesDone / file.size : 1;
       row.setProgress(fraction);
       row.setStatus(`${(fraction * 100).toFixed(0)}%`);
@@ -286,6 +304,10 @@ async function mockUploadFile(
 let totalBytes = 0;
 let hashDoneBytes = 0;
 let uploadDoneBytes = 0;
+// What a cancelled file or a failed scan left undone. It stays part of totalBytes, since the bars
+// freeze where a cancel landed, but it is no longer work that is left.
+let hashBytesGivenUp = 0;
+let uploadBytesGivenUp = 0;
 let hashedFiles = 0;
 let totalFiles = 0;
 const counts: Record<UploadOutcome, number> = { done: 0, replaced: 0, error: 0, cancelled: 0, blocked: 0 };
@@ -323,6 +345,9 @@ interface RateTracker {
 
 const hashRate: RateTracker = { lastSampleTime: null, lastSampleBytes: 0, bytesPerSec: 0, firstProgressTime: null };
 const uploadRate: RateTracker = { lastSampleTime: null, lastSampleBytes: 0, bytesPerSec: 0, firstProgressTime: null };
+
+// Watches for a transfer slow enough that better equipment would help; see SLOW_TRANSFER for when.
+const slowTransfer = createSlowTransferMonitor();
 
 function sampleRate(tracker: RateTracker, doneBytes: number): number {
   const now = performance.now();
@@ -364,6 +389,7 @@ function reportHashBytes(file: File, bytesDone: number): void {
   const rounded = Math.round(bytesDone);
   const prev = lastHashBytes.get(file) ?? 0;
   hashDoneBytes += rounded - prev;
+  slowTransfer.addBytes(performance.now(), "drive", rounded - prev, file.size);
   lastHashBytes.set(file, rounded);
   scheduleProgressUpdate();
 }
@@ -374,6 +400,12 @@ function reportUploadBytes(file: File, bytesDone: number): void {
   const rounded = Math.round(bytesDone);
   const prev = lastUploadBytes.get(file) ?? 0;
   uploadDoneBytes += rounded - prev;
+  // A file gets to its full size by a credit: it failed, the archive already has its content, or the
+  // archive has checked what was sent (progress stops at 99.9% until then). Other parts of a failed
+  // file may still report after that. None of these steps says how fast the transfer is.
+  if (rounded < file.size && prev < file.size) {
+    slowTransfer.addBytes(performance.now(), "network", rounded - prev, file.size);
+  }
   lastUploadBytes.set(file, rounded);
   scheduleProgressUpdate();
 }
@@ -482,6 +514,33 @@ function updateProgressSummary(): void {
   if (counts.blocked) leftParts.push(`${counts.blocked} blocked`);
   els.progressFooterLeft.textContent = leftParts.join(", ");
   els.progressFooterMid.textContent = counts.replaced ? `${counts.replaced} replaced` : "";
+  renderSlowTransferHint(currentSlowTransfer());
+}
+
+function currentSlowTransfer(): SlowTransfer | null {
+  const scanning = activeHashes.size > 0;
+  const uploading = activeUploadTransfers > 0;
+  if (mockMode && slowTransferPreview) return uploading ? SLOW_PREVIEW : null;
+  return slowTransfer.check(performance.now(), {
+    drive: {
+      status: scanning ? "running" : "over",
+      bytesLeft: totalBytes - hashDoneBytes - hashBytesGivenUp,
+    },
+    network: {
+      // Every scan of a batch starts with it, but a file is only sent once its own scan is done, and
+      // with one upload at a time nothing is being sent between two files.
+      status: uploading ? "running" : scanning || uploadBatchActive ? "waiting" : "over",
+      bytesLeft: totalBytes - uploadDoneBytes - uploadBytesGivenUp,
+    },
+  });
+}
+
+function renderSlowTransferHint(slow: SlowTransfer | null): void {
+  els.slowTransferHint.hidden = slow === null;
+  if (!slow) return;
+  // Written only when it changes, or a screen reader would start over at every update.
+  const message = slowTransferMessage(slow);
+  if (els.slowTransferText.textContent !== message) els.slowTransferText.textContent = message;
 }
 
 // The slider's ruler is drawn at fixed percentages of the track — a tick per possible value
@@ -543,6 +602,12 @@ els.speedTipsToggle.addEventListener("click", () => {
   const collapsed = els.speedTipsToggle.getAttribute("aria-expanded") === "true";
   setSpeedTipsCollapsed(collapsed);
   saveSpeedTipsCollapsed(collapsed);
+});
+// Opens the card for now only: whoever minimized it finds it minimized again next time.
+els.slowTransferBtn.addEventListener("click", () => {
+  setSpeedTipsCollapsed(false);
+  els.speedTipsToggle.focus({ preventScroll: true });
+  els.speedTipsToggle.scrollIntoView({ block: "start" });
 });
 
 let oauthTokens: OAuthTokenSet | null = null;
@@ -1333,8 +1398,13 @@ async function startUpload(): Promise<void> {
     // Wait out this file's own scan before counting it toward the upload phase's "active"
     // signal — until then it isn't moving any bytes yet, regardless of how many other files in
     // the batch already are. The hash job itself is unaffected by awaiting it again once settled.
-    await job.promise.catch(() => {});
+    const scanned = await job.promise.then(
+      () => true,
+      () => false,
+    );
     if (seq !== resetSeq) return;
+    // Given up when its scan ended; from here on the outcome below accounts for its bytes.
+    if (!scanned) uploadBytesGivenUp -= file.size;
     activeUploadTransfers++;
     const uploadStarted = performance.now();
     const uploadStartedAtIso = new Date().toISOString();
@@ -1364,6 +1434,7 @@ async function startUpload(): Promise<void> {
         // "cancelled" leaves it uncredited and therefore trustworthy. Stays null (its initial
         // value) when not a single byte made it out before the cancel.
         const bytesDone = lastUploadBytes.get(file) ?? 0;
+        uploadBytesGivenUp += file.size - bytesDone;
         if (bytesDone > 0) {
           const durationSec = (performance.now() - uploadStarted) / 1000;
           stats.upload = {
@@ -1443,6 +1514,8 @@ function resetUploader(): void {
   totalBytes = 0;
   hashDoneBytes = 0;
   uploadDoneBytes = 0;
+  hashBytesGivenUp = 0;
+  uploadBytesGivenUp = 0;
   hashedFiles = 0;
   counts.done = 0;
   counts.replaced = 0;
@@ -1456,6 +1529,7 @@ function resetUploader(): void {
     tracker.bytesPerSec = 0;
     tracker.firstProgressTime = null;
   }
+  slowTransfer.reset();
 
   uploadBatchActive = false;
   activeUploadTransfers = 0;
@@ -1603,6 +1677,7 @@ els.uploadAllBtn.addEventListener("click", () => void startUpload());
 els.cancelAllBtn.addEventListener("click", () => {
   for (const controller of activeHashes) controller.abort();
   for (const controller of activeUploads) controller.abort();
+  slowTransfer.reset();
 });
 els.resetAllBtn.addEventListener("click", resetUploader);
 els.clearScanCacheBtn.addEventListener("click", () => {

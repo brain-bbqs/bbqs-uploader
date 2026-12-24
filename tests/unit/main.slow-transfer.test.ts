@@ -1,0 +1,337 @@
+// @vitest-environment jsdom
+// Boots src/main.ts with the recommendations card minimized and runs real (non-mock) batches at a
+// slow, steady speed, to see the slow-transfer hint come and go: for the scan, for the upload, on
+// "Cancel" and on "Reset". The hash pool and the per-file upload are fakes that move only when the
+// test says so, on fake timers. When exactly a transfer counts as slow is covered by
+// slow-transfer.test.ts.
+import "fake-indexeddb/auto";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { bootMain, el, fakeFolderFile, flushMicrotasks, pickFolder, useFakeClock } from "./helpers/mainHarness";
+import { SPEED_TIPS_COLLAPSED_KEY } from "../../src/lib/settings";
+import { createHashPool } from "../../src/lib/etag-worker";
+import { uploadFile, type UploadOutcome } from "../../src/ui/processFile";
+
+vi.mock("../../src/lib/etag-worker");
+vi.mock("../../src/ui/processFile", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/ui/processFile")>()),
+  uploadFile: vi.fn(),
+}));
+
+const FILE_SIZE = 1_000_000_000_000;
+
+// How to move the scans and the uploads of the running batch along, each in the order they started.
+let scans: {
+  onProgress: (fraction: number) => void;
+  resolve: (etag: string) => void;
+  reject: (error: Error) => void;
+}[] = [];
+let uploads: { onProgress: (bytesDone: number) => void; finish: (outcome: "done" | "error") => void }[] = [];
+const scrollIntoView = vi.fn();
+
+const hint = () => el("slow-transfer-hint");
+
+const scanned = (bytesDone: number) => scans[0].onProgress(bytesDone / FILE_SIZE);
+const uploaded = (bytesDone: number) => uploads.at(-1)!.onProgress(bytesDone);
+
+/** Moves the file along at a steady speed, a step a second, from one second of its phase to another. */
+async function runAt(
+  bytesPerSec: number,
+  [from, to]: [number, number],
+  report: (bytesDone: number) => void,
+): Promise<void> {
+  for (let second = from + 1; second <= to; second++) {
+    await vi.advanceTimersByTimeAsync(1000);
+    report(bytesPerSec * second);
+  }
+}
+
+async function startBatch(...names: string[]): Promise<void> {
+  await startBatchOf(Object.fromEntries(names.map((name) => [name, FILE_SIZE])));
+}
+
+async function startBatchOf(sizes: Record<string, number>): Promise<void> {
+  scans = [];
+  uploads = [];
+  pickFolder(Object.entries(sizes).map(([name, size]) => fakeFolderFile(name, `base/${name}`, size)));
+  await flushMicrotasks();
+  el("upload-all-btn").click();
+  await flushMicrotasks();
+}
+
+async function finishScans(): Promise<void> {
+  for (const scan of scans) scan.resolve("etag");
+  await flushMicrotasks();
+  await vi.advanceTimersByTimeAsync(500);
+}
+
+beforeAll(async () => {
+  // jsdom has no layout, so no scrollIntoView either.
+  Element.prototype.scrollIntoView = scrollIntoView;
+  localStorage.setItem(SPEED_TIPS_COLLAPSED_KEY, "1");
+  // Two uploads at a time, so that a third file of a batch waits its turn.
+  Object.defineProperty(navigator, "hardwareConcurrency", { value: 2, configurable: true });
+
+  vi.mocked(createHashPool).mockReturnValue({
+    hash: (_file, _parts, onProgress, signal) =>
+      new Promise<string>((resolve, reject) => {
+        scans.push({ onProgress, resolve, reject });
+        signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+      }),
+  });
+  vi.mocked(uploadFile).mockImplementation(async (_row, file, _path, _cfg, activeUploads, job, onProgress) => {
+    // What the real one makes of a scan that was cancelled or failed.
+    const scanError: unknown = await job.promise.then(
+      () => null,
+      (e: unknown) => e,
+    );
+    if (scanError instanceof DOMException) return "cancelled";
+    if (scanError) {
+      onProgress!(file.size);
+      return "error";
+    }
+    const controller = new AbortController();
+    activeUploads.add(controller);
+    return new Promise<UploadOutcome>((resolve) => {
+      uploads.push({
+        onProgress: onProgress!,
+        // Credits the whole file however much of it was sent, as the real one does.
+        finish: (outcome) => {
+          onProgress!(file.size);
+          resolve(outcome);
+        },
+      });
+      controller.signal.addEventListener("abort", () => {
+        activeUploads.delete(controller);
+        // One of them takes a moment to stop, so that another upload starts while it still counts.
+        if (file.name === "second.bin") setTimeout(() => resolve("cancelled"), 100);
+        else resolve("cancelled");
+      });
+    });
+  });
+
+  await bootMain();
+  useFakeClock();
+});
+
+afterAll(() => {
+  vi.useRealTimers();
+});
+
+describe("the slow-transfer hint", () => {
+  it("appears once a scan has been slow for a minute, and names the drive", async () => {
+    await startBatch("a.bin");
+    await runAt(30 * 1024 * 1024, [0, 55], scanned);
+    expect(hint().hidden).toBe(true);
+    await runAt(30 * 1024 * 1024, [55, 65], scanned);
+    expect(hint().hidden).toBe(false);
+    expect(el("slow-transfer-text").textContent).toBe(
+      "Your files are being read at about 30 MB/s. A faster drive, or a USB 3.0, USB-C or Thunderbolt connection, usually helps most.",
+    );
+  });
+
+  it("is a status message that is left alone while there is nothing new to say", async () => {
+    expect(hint().closest('[role="status"]')).not.toBeNull();
+    const changes: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => changes.push(...records));
+    observer.observe(hint().parentElement!, { attributes: true, characterData: true, childList: true, subtree: true });
+    await vi.advanceTimersByTimeAsync(5000);
+    observer.disconnect();
+    expect(changes).toEqual([]);
+  });
+
+  it("opens the minimized recommendations card, scrolls there, and leaves the preference alone", () => {
+    expect(el("speed-tips-body").hidden).toBe(true);
+    el("slow-transfer-btn").click();
+    expect(el("speed-tips-body").hidden).toBe(false);
+    expect(el("speed-tips-toggle").getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(el("speed-tips-toggle"));
+    expect(scrollIntoView.mock.contexts).toEqual([el("speed-tips-toggle")]);
+    expect(localStorage.getItem(SPEED_TIPS_COLLAPSED_KEY)).toBe("1");
+  });
+
+  it("goes away when the scan finishes, and comes back for a slow upload", async () => {
+    await finishScans();
+    expect(hint().hidden).toBe(true);
+    await runAt(4 * 1024 * 1024, [0, 65], uploaded);
+    expect(hint().hidden).toBe(false);
+    expect(el("slow-transfer-text").textContent).toBe(
+      "Your upload is running at about 4.0 MB/s. A wired connection usually helps most.",
+    );
+  });
+
+  it("goes away on Cancel", async () => {
+    el("cancel-all-btn").click();
+    await flushMicrotasks();
+    expect(el("progress-footer-left").textContent).toBe("1 cancelled");
+    expect(hint().hidden).toBe(true);
+  });
+
+  it("goes away on Cancel even when a file that was waiting its turn goes on to upload", async () => {
+    await startBatch("first.bin", "second.bin", "third.bin");
+    await finishScans();
+    await runAt(4 * 1024 * 1024, [0, 65], uploaded);
+    expect(hint().hidden).toBe(false);
+
+    vi.mocked(uploadFile).mockClear();
+    el("cancel-all-btn").click();
+    await flushMicrotasks();
+    expect(uploadFile).toHaveBeenCalledTimes(1);
+    expect(hint().hidden).toBe(true);
+    await runAt(4 * 1024 * 1024, [0, 30], uploaded);
+    expect(hint().hidden).toBe(true);
+    el("reset-all-btn").click();
+  });
+
+  it("stays while the upload waits for the next file's scan", async () => {
+    await startBatch("scanned.bin", "still-scanning.bin");
+    scans[0].resolve("etag");
+    await flushMicrotasks();
+    await runAt(4 * 1024 * 1024, [0, 65], uploaded);
+    expect(hint().hidden).toBe(false);
+
+    uploads[0].finish("done");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(el("progress-footer-left").textContent).toBe("1 done");
+    expect(hint().hidden).toBe(false);
+    el("reset-all-btn").click();
+    await flushMicrotasks();
+  });
+
+  it("stays between two files while nothing is being sent, and goes away with the last one", async () => {
+    await startBatch("one.bin", "two.bin", "three.bin");
+    await finishScans();
+    await runAt(4 * 1024 * 1024, [0, 65], uploaded);
+    expect(hint().hidden).toBe(false);
+
+    // Both running uploads end before the third one starts.
+    for (const upload of uploads) upload.finish("done");
+    await flushMicrotasks();
+    expect(uploads).toHaveLength(3);
+    expect(hint().hidden).toBe(false);
+
+    uploads[2].finish("done");
+    await flushMicrotasks();
+    expect(el("progress-footer-left").textContent).toBe("3 done");
+    expect(hint().hidden).toBe(true);
+    el("reset-all-btn").click();
+  });
+
+  it("does not take the credit for a file that failed for speed", async () => {
+    await startBatch("fails.bin", "goes-on.bin");
+    await finishScans();
+    await runAt(4 * 1024 * 1024, [0, 65], uploaded);
+    const message = el("slow-transfer-text").textContent;
+    expect(hint().hidden).toBe(false);
+
+    uploads[0].finish("error");
+    await runAt(4 * 1024 * 1024, [65, 70], uploaded);
+    expect(el("progress-footer-left").textContent).toBe("1 error");
+    expect(hint().hidden).toBe(false);
+    // Another part of the failed file was still on its way.
+    uploads[0].onProgress(FILE_SIZE - 100_000_000);
+    await runAt(4 * 1024 * 1024, [70, 75], uploaded);
+    expect(hint().hidden).toBe(false);
+    expect(el("slow-transfer-text").textContent).toBe(message);
+    el("reset-all-btn").click();
+    await flushMicrotasks();
+  });
+
+  it("counts only the work that is still to be done, not what a Cancel or a failed scan left behind", async () => {
+    await startBatch("cancelled-upload.bin", "cancelled-scan.bin");
+    scans[0].resolve("etag");
+    await flushMicrotasks();
+    await runAt(4 * 1024 * 1024, [0, 5], uploaded);
+    el("cancel-all-btn").click();
+    await flushMicrotasks();
+    expect(el("progress-footer-left").textContent).toBe("2 cancelled");
+
+    // Less than an hour of work in each phase, with a file whose scan fails in between.
+    await startBatchOf({ "short.bin": 10_000_000_000, "unreadable.bin": FILE_SIZE });
+    scans[1].reject(new Error("The file could not be read."));
+    await runAt(4 * 1024 * 1024, [0, 65], (bytesDone) => scans[0].onProgress(bytesDone / 10_000_000_000));
+    expect(el("progress-footer-left").textContent).toBe("1 error, 2 cancelled");
+    expect(hint().hidden).toBe(true);
+    scans[0].resolve("etag");
+    await flushMicrotasks();
+    const { onProgress } = uploads[0];
+    await runAt(4 * 1024 * 1024, [0, 65], onProgress);
+    expect(hint().hidden).toBe(true);
+
+    // The same speed, with another file to send after this one.
+    await startBatch("long.bin");
+    await runAt(4 * 1024 * 1024, [65, 70], onProgress);
+    expect(hint().hidden).toBe(false);
+    el("reset-all-btn").click();
+    await flushMicrotasks();
+  });
+
+  it("leaves out a cancelled or failed scan before the upload queue gets to it", async () => {
+    await startBatchOf({
+      "first.bin": FILE_SIZE,
+      "second.bin": FILE_SIZE,
+      "short-1.bin": 5_000_000_000,
+      "short-2.bin": 5_000_000_000,
+      "unreadable.bin": FILE_SIZE,
+      "still-scanning.bin": FILE_SIZE,
+    });
+    for (const scan of scans.slice(0, 4)) scan.resolve("etag");
+    scans[4].reject(new Error("The file could not be read."));
+    await flushMicrotasks();
+    await runAt(4 * 1024 * 1024, [0, 5], uploaded);
+    el("cancel-all-btn").click();
+    await vi.advanceTimersByTimeAsync(500);
+
+    // The two short files take both turns now, and are less than an hour of work together.
+    expect(uploads).toHaveLength(4);
+    expect(el("progress-footer-left").textContent).toBe("2 cancelled");
+    await runAt(4 * 1024 * 1024, [0, 65], uploaded);
+    expect(hint().hidden).toBe(true);
+
+    // Once the queue has been through all of them, nothing is left, so a long file counts in full.
+    for (const upload of uploads.slice(2)) upload.finish("done");
+    await flushMicrotasks();
+    expect(el("progress-footer-left").textContent).toBe("2 done, 1 error, 3 cancelled");
+    await startBatch("long.bin");
+    await finishScans();
+    await runAt(4 * 1024 * 1024, [0, 65], uploaded);
+    expect(hint().hidden).toBe(false);
+    el("reset-all-btn").click();
+    await flushMicrotasks();
+  });
+
+  it("forgets on Reset what was left behind, by a Cancel before it or by the Reset itself", async () => {
+    await startBatch("cancelled.bin");
+    el("cancel-all-btn").click();
+    await flushMicrotasks();
+    await startBatch("still-scanning.bin");
+    el("reset-all-btn").click();
+    await flushMicrotasks();
+
+    await startBatch("fresh.bin");
+    await runAt(30 * 1024 * 1024, [0, 65], scanned);
+    expect(hint().hidden).toBe(false);
+    await finishScans();
+    expect(hint().hidden).toBe(true);
+    await runAt(4 * 1024 * 1024, [0, 65], uploaded);
+    expect(hint().hidden).toBe(false);
+    el("reset-all-btn").click();
+    await flushMicrotasks();
+  });
+
+  it("goes away on Reset, and the next batch is measured from its own start", async () => {
+    await startBatch("b.bin");
+    await finishScans();
+    await runAt(4 * 1024 * 1024, [0, 65], uploaded);
+    expect(hint().hidden).toBe(false);
+
+    el("reset-all-btn").click();
+    expect(hint().hidden).toBe(true);
+
+    await startBatch("c.bin");
+    await finishScans();
+    await runAt(4 * 1024 * 1024, [0, 55], uploaded);
+    expect(hint().hidden).toBe(true);
+    await runAt(4 * 1024 * 1024, [55, 65], uploaded);
+    expect(hint().hidden).toBe(false);
+  });
+});
