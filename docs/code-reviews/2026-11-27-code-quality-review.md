@@ -320,19 +320,21 @@ None: this is the first review kept at this location.
 
 ## Needs verification
 
-#### NV-1: Four workflows run Node.js 20, past end-of-life and outside the test runner's range <a id="nv-1"></a>
+#### NV-1: Four workflows run Node.js 20, past end-of-life and outside the test runner's range (`APPLIED`) <a id="nv-1"></a>
 
 - **Location**: `node-version: 20` at `.github/workflows/deploy.yml:23`, `lint.yml:25`, `preview.yml:27`, `test.yml:24`. `node-version: 22` at `chromatic-playwright.yml:61`, `chromatic-publish.yml:43`, `chromatic-storybook.yml:60`. `package.json` has no `engines`, and there is no `.nvmrc` or `.node-version`.
 - **Observation**: Node.js 20 reached end-of-life on 2026-04-30. The locked `vitest` 5.0.0 declares `engines.node` as `^22.12.0 || ^24.0.0 || >=26.0.0`. The Lint run for this commit (run 45663802448) used Node v20.20.2 and printed four `npm warn EBADENGINE` blocks: `vitest@5.0.0`, `chromatic@18.8.1` and two `@vitest/istanbul-lib-*` packages. It still passed, with the same counts and coverage as a local run on Node 22. The production build in `deploy.yml` is made on Node 20. The version is also stated in seven files, with two values.
 - **Why it is not a quality change**: moving a runtime changes what CI and the deployed build run on.
 - **To decide**: which version, and where to state it once. Node 22 is in maintenance until 2027-04-30; 24 and 26 are the newer LTS lines; every locked range accepts 22.12 or later. A `.node-version` file read through `node-version-file:` avoids a `package.json` change and the version bump that comes with one. One difference was seen under Node 20 only: the CI log shows a caught `TypeError: blob.slice(...).arrayBuffer is not a function` on stderr from `tests/unit/main.freeze-scan.test.ts`. Its cause was not determined.
+- **Applied** with Node.js 26, the active LTS. `.nvmrc` states it and all seven workflows read it there; `chromatic-publish.yml`, which holds the tokens, reads the default branch's copy. `engines.node` asks for 26 or later. The caught `TypeError` came from jsdom 25, which has no `Blob.arrayBuffer`: it stopped the transfer report before its request, which hid that the app sent one even for a batch blocked for being signed out. jsdom 31 has it, so the test caught that, and the app no longer sends it.
 
-#### NV-2: Tests and stories are never type-checked <a id="nv-2"></a>
+#### NV-2: Tests and stories are never type-checked (`APPLIED`) <a id="nv-2"></a>
 
 - **Location**: `configs/tsconfig.json:6-14` (`include` lists `../src` and six config files); the shared ESLint factory's `typeAwareFiles` default (`src/**/*.ts`, `configs/**/*.ts`).
 - **Observation**: `tsc --listFilesOnly -p tsconfig.json` lists 20 files under `src/` and 6 under `configs/`, and none of the 69 under `tests/` or the 11 under `stories/`. With a type error planted in `tests/unit/errors.test.ts`, `npm run typecheck` still exits 0. Vitest, Playwright and Storybook transpile without checking. Today the gap is free to close: a tsconfig with the project's options over `src`, `tests`, `stories` and `configs` reports 0 errors (see the Appendix). Its cost shows in this report: the type annotation in ARC-3's schema test is unchecked, and the rename in CL-2 is unguarded in 46 places.
 - **Why it is not a quality change**: it widens what CI enforces, and the shared configuration deliberately gives tests and stories the non-type-aware lint rules only.
 - **To decide**: add `../tests` and `../stories` to `configs/tsconfig.json`, or keep a second tsconfig that `typecheck` also runs. Either is a `configs/` change, so it needs the version bump.
+- **Applied** by adding `../tests` and `../stories` to the `include` of `configs/tsconfig.json`, which editors read as well. Still 0 errors.
 
 #### NV-3: One Chromatic story renders random data <a id="nv-3"></a>
 
@@ -348,7 +350,7 @@ None: this is the first review kept at this location.
 - **Why it is not a quality change**: it is a bug fix.
 - **To decide**: guard `:1341-1343` with the same `hashJobs.has(file)` check, or count per batch.
 
-#### NV-5: Tooling behind its current releases <a id="nv-5"></a>
+#### NV-5: Tooling behind its current releases (`APPLIED`) <a id="nv-5"></a>
 
 - **Location**: `package.json` (devDependencies), `package-lock.json`, `.github/dependabot.yml:3-4`.
 - **Observation** (npm registry, read 2026-11-27):
@@ -360,6 +362,7 @@ None: this is the first review kept at this location.
   - Dependabot is configured for `github-actions` only. The npm packages get security updates (the "npm_and_yarn group" pull requests) but no version updates.
 - **Why it is not a quality change**: each is a version move.
 - **To decide**: whether to add an `npm` ecosystem to `.github/dependabot.yml`, and when to move to ESLint 10.
+- **Applied** in full: ESLint 10, jsdom 31, Stryker 10, Storybook 11, Chromatic 19, `@types/node` 26 and `@brain-bbqs/ui` 0.4, with TypeScript 6 until the lint tooling takes 7. Dependabot now proposes npm updates once a quarter, major versions aside. Stryker 9 had been judging mutants wrongly under Vitest 5: in `src/lib/remote-listing.ts` it called 34 of 42 survived, an emptied function body among them, where Stryker 10 kills 34 of 43.
 
 #### NV-6: The transfer-report schema says two things the code does not do <a id="nv-6"></a>
 
