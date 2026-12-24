@@ -375,6 +375,37 @@ describe("a real (non-mock) upload batch", () => {
     expect(uploadTransferReport).toHaveBeenCalledTimes(5);
   });
 
+  it("sends a last report on each of two batches that a Reset cuts short", async () => {
+    pickFolder([fakeFolderFile("late.bin", "base/late.bin", 10), fakeFolderFile("next.bin", "base/next.bin", 20)]);
+    await vi.waitFor(() => {
+      expect(el("upload-all-btn").textContent).toContain("Upload 2 files (");
+    });
+    parkedUploads.clear();
+    // next.bin is left out of the first batch, and uploaded while that one is still going.
+    const [, nextCheckbox] = document.querySelectorAll<HTMLInputElement>("#file-list .file-item .select-check");
+    for (const name of ["late.bin", "next.bin"]) {
+      nextCheckbox.click();
+      el("upload-all-btn").click();
+      await vi.waitFor(() => {
+        hashCalls
+          .filter((c) => c.file.name === name)
+          .at(-1)!
+          .resolve(`etag-${name}`);
+        expect(Array.from(parkedUploads.keys()).at(-1)).toBe(name);
+      });
+    }
+    expect(uploadTransferReport).toHaveBeenCalledTimes(5);
+
+    el("reset-all-btn").click();
+    await vi.waitFor(() => {
+      expect(uploadTransferReport).toHaveBeenCalledTimes(7);
+    });
+    const [first, second] = vi.mocked(uploadTransferReport).mock.calls.slice(5);
+    expect(first[2]).not.toBe(second[2]); // a batch start each, so a file each
+    expect(reportedFiles(5)).toEqual(["late.bin", "next.bin"]);
+    expect(reportedFiles(6)).toEqual(["late.bin", "next.bin"]);
+  });
+
   it("labels a folder pick that has no folder name at all", async () => {
     pickFolder([new File(["x"], "loose.bin")]);
     await vi.waitFor(() => {

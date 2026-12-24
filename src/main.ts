@@ -647,9 +647,10 @@ function renderAuthUI(): void {
 }
 
 // Refreshes the OAuth access token first if it's near expiry, so the config used for the request
-// that follows always carries a live token instead of one that's about to be rejected.
+// that follows always carries a live token instead of one that's about to be rejected. Does
+// nothing under "?test&signed_out", which must not spend the real sign-in's refresh token.
 async function ensureFreshOAuth(): Promise<void> {
-  if (!oauthTokens) return;
+  if (!oauthTokens || forceSignedOut) return;
   const fresh = await ensureFreshToken(oauthTokens).catch(() => oauthTokens!);
   // Transfer reports come here on a timer, so a sign-out can fall into the wait: it stands.
   if (!isSignedIn()) return;

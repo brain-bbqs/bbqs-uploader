@@ -1,6 +1,6 @@
 import { test, expect, type Route } from "@playwright/test";
 import { API, seedSignedIn } from "./helpers/auth";
-import { mockUploadApi, S3 } from "./helpers/api-mock";
+import { mockUploadApi, S3, S3_PART_HEADERS } from "./helpers/api-mock";
 import { dropFile } from "./helpers/drop";
 import { FIRST_REPORT_MS } from "../../src/lib/batch-reporter";
 import type { TransferReport } from "../../src/lib/transfer-report";
@@ -165,13 +165,10 @@ test("a batch with a failed file and one still uploading posts a report before i
   /** Every registration of the report asset: how, where, and the report itself. */
   const registered: { method: string; path: string; report: TransferReport }[] = [];
   let reportBody = "";
+  let slowFileReached = () => {};
+  const slowFileUploading = new Promise<void>((resolve) => (slowFileReached = resolve));
   let releaseSlowFile = () => {};
   const slowFileReleased = new Promise<void>((resolve) => (releaseSlowFile = resolve));
-  const s3Headers = {
-    ETag: '"abc123"',
-    "Access-Control-Expose-Headers": "ETag",
-    "Access-Control-Allow-Origin": "*",
-  };
 
   await page.clock.install();
   await mockUploadApi(page);
@@ -185,12 +182,13 @@ test("a batch with a failed file and one still uploading posts a report before i
     return route.fulfill({ json: { upload_id: "upload-1", parts: [part] } });
   });
   await page.route(`${S3}/slow-file`, async (route: Route) => {
+    slowFileReached();
     await slowFileReleased;
-    await route.fulfill({ status: 200, headers: s3Headers, body: "" });
+    await route.fulfill({ status: 200, headers: S3_PART_HEADERS, body: "" });
   });
   await page.route(`${S3}/report`, (route: Route) => {
     reportBody = route.request().postData() ?? "";
-    return route.fulfill({ status: 200, headers: s3Headers, body: "" });
+    return route.fulfill({ status: 200, headers: S3_PART_HEADERS, body: "" });
   });
   await page.route(`${API}/dandisets/000123/versions/draft/assets/?path=*`, (route: Route) => {
     const path = new URL(route.request().url()).searchParams.get("path");
@@ -216,6 +214,8 @@ test("a batch with a failed file and one still uploading posts a report before i
   ]);
   await page.locator("#upload-all-btn").click();
   await expect(page.locator("#progress-footer-left")).toHaveText("1 error");
+  // By now its scan is over, so nothing changes from here to its release and one report covers it all.
+  await slowFileUploading;
 
   await page.clock.fastForward(FIRST_REPORT_MS);
   await expect.poll(() => registered.length).toBe(1);

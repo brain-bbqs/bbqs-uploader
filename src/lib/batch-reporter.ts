@@ -1,5 +1,7 @@
 // Decides when a running "Upload" batch sends its transfer report (see transfer-report.ts), so an
-// upload that never reaches its end still leaves a usable one behind.
+// upload that never reaches its end still leaves a usable one behind. All times below are when a
+// report is started, not when it lands: it waits for a free connection behind the parts of the files
+// already being uploaded, which can take many minutes for large files on a slow uplink.
 
 /** The first report goes out this long after the batch starts... */
 export const FIRST_REPORT_MS = 60_000;
