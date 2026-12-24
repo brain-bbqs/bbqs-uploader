@@ -4,7 +4,7 @@
 
 #### 🚀 Enhancement
 
-- Reworded the USB advice on the transfer speed card to start with the connections to use: USB 3.0 or faster, USB-C, or Thunderbolt ([#119](https://github.com/brain-bbqs/bbqs-uploader/pull/119))
+- Reworded the USB advice on the transfer speed card to start with the connections to use: USB 3.0 or faster (USB-A or USB-C) or Thunderbolt ([#119](https://github.com/brain-bbqs/bbqs-uploader/pull/119))
 
 ## 1.3.17
 
