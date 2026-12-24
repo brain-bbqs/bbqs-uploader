@@ -69,7 +69,7 @@ export async function renderFileTree(
         childUl.hidden = !expanded;
         toggle.setAttribute("aria-expanded", String(expanded));
       };
-      toggle.addEventListener("click", () => setExpanded(childUl.hidden));
+      toggle.addEventListener("click", () => setExpanded(Boolean(childUl.hidden)));
       const checkbox = li.querySelector<HTMLInputElement>(".select-check")!;
       checkbox.setAttribute("aria-label", `Include everything in ${child.path}/`);
       checkbox.addEventListener("change", () => onDirCheckbox?.(child.path, checkbox.checked));
