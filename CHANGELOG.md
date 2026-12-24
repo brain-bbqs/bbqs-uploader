@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.17
+
+#### 🐛 Bug Fix
+
+- Fixed the upload counts after a "Reset" or "Change folder" during a running upload, which had carried over files of the old one ([#117](https://github.com/brain-bbqs/bbqs-uploader/pull/117))
+
 ## 1.3.16
 
 #### 🐛 Bug Fix

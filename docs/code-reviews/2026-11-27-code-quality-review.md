@@ -343,12 +343,13 @@ None: this is the first review kept at this location.
 - **Why it is not a quality change**: the fix changes what a snapshot shows, and the two baselines need one acceptance.
 - **To decide**: fixed entries in the style of `stories/fixtures.ts`, or a seeded `Math.random` around the one call (tried: two renders are then identical). Stories only; no `src/` change.
 
-#### NV-4: A Reset during a running batch is partly undone by the files still settling <a id="nv-4"></a>
+#### NV-4: A Reset during a running batch is partly undone by the files still settling (`APPLIED`) <a id="nv-4"></a>
 
 - **Location**: `src/main.ts:1332`, `:1341`, `:1343` (the queue worker); `:1440-1444`, `:1454` (`resetUploader`).
 - **Observation**: `resetUploader` zeroes `counts` and `activeUploadTransfers`, but a file already past `:1327` keeps running. When its upload settles after the abort, `:1341` decrements and `:1343` increments. OBSERVED by a probe in a throwaway copy: after a mid-batch Reset the hidden footer reads "1 error, 1 cancelled". INFERRED from the same lines: `activeUploadTransfers` goes to -1, so the first file to transfer in the next batch does not count as active. The sibling paths guard against exactly this (`:127`, `:356` and `:368` return early for a file Reset already forgot); these two lines do not. No test pins what Reset zeroes.
 - **Why it is not a quality change**: it is a bug fix.
 - **To decide**: guard `:1341-1343` with the same `hashJobs.has(file)` check, or count per batch.
+- **Applied** per batch rather than per counter, since more than the two counters was affected: a file whose scan the Reset cut short was still handed to `uploadFile`, and the end of the old batch ran even when the next one was going by then, which hid its Cancel button and sent a transfer report about its files. `resetUploader` now bumps `resetSeq`, in the style of `remoteCheckSeq`, and a batch stops once the number has moved on.
 
 #### NV-5: Tooling behind its current releases (`APPLIED`) <a id="nv-5"></a>
 
