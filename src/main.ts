@@ -27,11 +27,16 @@ import { queueFileRow, uploadFile, type UploadOutcome, type HashJob } from "./ui
 import { createSelectionModel, type SelectionFile } from "./lib/selection";
 import { isHiddenBrowseDir, listRemoteFiles, REMOTE_PREFIX } from "./lib/remote-listing";
 import {
+  phaseStats,
+  startPhase,
   uploadTransferReport,
   TRANSFER_REPORT_SCHEMA_VERSION,
-  type TransferReport,
   type FileTransferStats,
+  type PhaseStart,
+  type PhaseStats,
+  type TransferReport,
 } from "./lib/transfer-report";
+import { startBatchReporter, type BatchReporter } from "./lib/batch-reporter";
 import {
   clearSeeAll,
   renderFileTree,
@@ -104,9 +109,14 @@ function updateCancelAllVisibility(): void {
 const hashJobs = new Map<File, HashJob>();
 
 // Per-file checksum/upload timing, snapshotted into a transfer-<timestamp>.json report asset
-// (see uploadTransferReport) after each "Upload" batch finishes. Persists across multiple Upload
-// clicks in the same session, same as the cumulative byte counters below.
+// (see buildTransferReport) while an "Upload" batch runs and once more when it ends. Persists
+// across multiple Upload clicks in the same session, same as the cumulative byte counters below.
 const fileStats = new Map<File, FileTransferStats>();
+// When each upload still in flight began, so that a report written meanwhile can give its rate.
+const uploadStarts = new Map<File, PhaseStart>();
+// One per running batch. There can be several: files left out of one batch can be selected and
+// uploaded while it is still going.
+const activeReporters = new Set<BatchReporter>();
 let sessionStartedAt: string | null = null;
 
 // Shared scaffolding for the real and mock hashing paths: the "Scanning" badge, cancel
@@ -122,8 +132,7 @@ function registerHashJob(
   const abort = new AbortController();
   activeHashes.add(abort);
   updateCancelAllVisibility();
-  const checksumStarted = performance.now();
-  const checksumStartedAtIso = new Date().toISOString();
+  const checksumStart = startPhase();
   const promise = start(abort.signal);
   promise
     .then(() => {
@@ -133,14 +142,7 @@ function registerHashJob(
       reportHashBytes(file, file.size);
       row.hideBadge();
       const stats = fileStats.get(file);
-      if (stats) {
-        const durationSec = (performance.now() - checksumStarted) / 1000;
-        stats.checksum = {
-          startedAt: checksumStartedAtIso,
-          completedAt: new Date().toISOString(),
-          MBps: durationSec > 0 ? bytesPerSecToMBps(file.size / durationSec) : 0,
-        };
-      }
+      if (stats) stats.checksum = phaseStats(checksumStart, file.size);
     })
     .catch((e: unknown) => {
       // Surfaced again (and handled) once uploadFile awaits this same promise; a cancelled scan
@@ -158,14 +160,7 @@ function registerHashJob(
       // hashed before settling; a partial scan still records the rate it managed up to that point.
       const stats = fileStats.get(file);
       const bytesDone = lastHashBytes.get(file) ?? 0;
-      if (stats && bytesDone > 0) {
-        const durationSec = (performance.now() - checksumStarted) / 1000;
-        stats.checksum = {
-          startedAt: checksumStartedAtIso,
-          completedAt: new Date().toISOString(),
-          MBps: durationSec > 0 ? bytesPerSecToMBps(bytesDone / durationSec) : 0,
-        };
-      }
+      if (stats && bytesDone > 0) stats.checksum = phaseStats(checksumStart, bytesDone);
     })
     .finally(() => {
       row.setProgress(0);
@@ -445,7 +440,6 @@ function etaText(finished: boolean, stopped: boolean, warmingUp: boolean, rate: 
 }
 
 function updateProgressSummary(): void {
-  const finished = counts.done + counts.replaced + counts.error + counts.cancelled + counts.blocked;
   renderPhaseBar(
     {
       fill: els.progressHashFill,
@@ -471,7 +465,7 @@ function updateProgressSummary(): void {
     },
     uploadRate,
     uploadDoneBytes,
-    finished,
+    settledFiles(),
     activeUploadTransfers > 0,
   );
 
@@ -657,6 +651,8 @@ function renderAuthUI(): void {
 async function ensureFreshOAuth(): Promise<void> {
   if (!oauthTokens) return;
   const fresh = await ensureFreshToken(oauthTokens).catch(() => oauthTokens!);
+  // Transfer reports come here on a timer, so a sign-out can fall into the wait: it stands.
+  if (!isSignedIn()) return;
   if (fresh !== oauthTokens) {
     oauthTokens = fresh;
     saveSettings();
@@ -1286,6 +1282,56 @@ async function addFiles(folder: AcceptedFolder): Promise<void> {
   void refreshRemoteListing();
 }
 
+// The rate so far of an upload still in flight, or null when there is none to give yet. A file at
+// 100% that has not settled is left out: it may be one that failed, which uploadFile credits in
+// full before its outcome is known.
+function uploadStatsSoFar(file: File): PhaseStats | null {
+  const start = uploadStarts.get(file);
+  const bytesDone = lastUploadBytes.get(file) ?? 0;
+  return start && bytesDone > 0 && bytesDone < file.size ? phaseStats(start, bytesDone) : null;
+}
+
+function settledFiles(): number {
+  return counts.done + counts.replaced + counts.error + counts.cancelled + counts.blocked;
+}
+
+// Everything on record right now, as one report. The per-file entries are copies, since a report
+// can wait to be sent while the originals go on changing.
+function buildTransferReport(dandisetId: string, startedAt: string): TransferReport {
+  return {
+    schemaVersion: TRANSFER_REPORT_SCHEMA_VERSION,
+    dandisetId,
+    sessionStartedAt: startedAt,
+    updatedAt: new Date().toISOString(),
+    summary: {
+      totalBytes,
+      hashMBps: bytesPerSecToMBps(hashRate.bytesPerSec),
+      uploadMBps: bytesPerSecToMBps(uploadRate.bytesPerSec),
+      filesTotal: totalFiles,
+      filesDone: counts.done + counts.replaced,
+      filesErrored: counts.error,
+    },
+    files: Array.from(fileStats, ([file, stats]) => ({ ...stats, upload: stats.upload ?? uploadStatsSoFar(file) })),
+  };
+}
+
+// Sends a batch's report to the dataset the batch started with, whichever one is picked by now, but
+// with a current access token: a long batch can outlive the token it started with. Resolves to
+// false when the report was skipped: mock mode never touches the network, and the archive would
+// refuse the report of someone who is signed out.
+async function sendTransferReport(
+  batchCfg: ArchiveConfig,
+  report: TransferReport,
+  batchStartedAt: string,
+): Promise<boolean> {
+  if (mockMode) return false;
+  await ensureFreshOAuth();
+  const cfg = { ...batchCfg, accessToken: currentConfig().accessToken };
+  if (configProblems(cfg).length) return false;
+  await uploadTransferReport(cfg, report, batchStartedAt);
+  return true;
+}
+
 async function startUpload(): Promise<void> {
   // The upload button is disabled while any gate blocks the batch (see updateUploadGate), so
   // this only matters if startUpload is somehow triggered anyway.
@@ -1293,9 +1339,10 @@ async function startUpload(): Promise<void> {
   await ensureFreshOAuth();
   const selectedBatch = selection.consumeSelected();
   if (!selectedBatch.length) return;
-  if (sessionStartedAt === null) sessionStartedAt = new Date().toISOString();
-  // Captured while it is known to be set: only a Reset clears it, and a batch that was Reset sends
-  // no report.
+  const batchStartedAt = new Date().toISOString();
+  sessionStartedAt ??= batchStartedAt;
+  // Captured while it is known to be set: only a Reset clears it, and this batch's last report is
+  // built before that.
   const batchSessionStartedAt = sessionStartedAt;
   const batch: { file: File; row: FileRow; path: string }[] = [];
   for (const f of selectedBatch) {
@@ -1324,6 +1371,12 @@ async function startUpload(): Promise<void> {
   updateProgressSummary();
   const cfg = currentConfig();
   const seq = resetSeq;
+  const reporter = startBatchReporter({
+    progress: () => [totalFiles, hashDoneBytes, hashedFiles, uploadDoneBytes, settledFiles()].join("/"),
+    build: () => buildTransferReport(cfg.dandisetId, batchSessionStartedAt),
+    send: (report) => sendTransferReport(cfg, report, batchStartedAt),
+  });
+  activeReporters.add(reporter);
 
   await runQueue(batch, FILE_CONCURRENCY, async ({ file, row, path }) => {
     // A Reset clicked mid-batch drops every file's hash job out from under this still-running
@@ -1336,14 +1389,15 @@ async function startUpload(): Promise<void> {
     await job.promise.catch(() => {});
     if (seq !== resetSeq) return;
     activeUploadTransfers++;
-    const uploadStarted = performance.now();
-    const uploadStartedAtIso = new Date().toISOString();
+    const uploadStart = startPhase();
+    uploadStarts.set(file, uploadStart);
     let outcome: UploadOutcome;
     try {
       outcome = mockMode
         ? await mockUploadFile(row, file, job, (bytesDone) => reportUploadBytes(file, bytesDone))
         : await uploadFile(row, file, path, cfg, activeUploads, job, (bytesDone) => reportUploadBytes(file, bytesDone));
     } finally {
+      uploadStarts.delete(file);
       if (seq === resetSeq) activeUploadTransfers--;
     }
     if (seq !== resetSeq) return;
@@ -1352,28 +1406,17 @@ async function startUpload(): Promise<void> {
     if (stats) {
       stats.status = outcome;
       if (outcome === "done" || outcome === "replaced") {
-        const durationSec = (performance.now() - uploadStarted) / 1000;
-        stats.upload = {
-          startedAt: uploadStartedAtIso,
-          completedAt: new Date().toISOString(),
-          MBps: durationSec > 0 ? bytesPerSecToMBps(file.size / durationSec) : 0,
-        };
+        stats.upload = phaseStats(uploadStart, file.size);
       } else if (outcome === "cancelled") {
         // "blocked" and "error" both force-credit the progress bar to 100% (see uploadFile), so
         // lastUploadBytes can't distinguish real transfer from that forced credit for them — only
         // "cancelled" leaves it uncredited and therefore trustworthy. Stays null (its initial
         // value) when not a single byte made it out before the cancel.
         const bytesDone = lastUploadBytes.get(file) ?? 0;
-        if (bytesDone > 0) {
-          const durationSec = (performance.now() - uploadStarted) / 1000;
-          stats.upload = {
-            startedAt: uploadStartedAtIso,
-            completedAt: new Date().toISOString(),
-            MBps: durationSec > 0 ? bytesPerSecToMBps(bytesDone / durationSec) : 0,
-          };
-        }
+        if (bytesDone > 0) stats.upload = phaseStats(uploadStart, bytesDone);
       }
     }
+    if (outcome === "error") reporter.fileErrored();
     updateProgressSummary();
   });
   if (seq !== resetSeq) return;
@@ -1383,37 +1426,18 @@ async function startUpload(): Promise<void> {
   updateUploadBar();
   updateIgnoreBoxDisabled();
 
-  // Mock mode has no real API to post to; skip it the same way the rest of the mock path never
-  // touches the network. Also skip a batch uploadFile blocked, for being signed out say: the
-  // archive would refuse the report too.
-  if (!mockMode && !configProblems(cfg).length) {
-    const report: TransferReport = {
-      schemaVersion: TRANSFER_REPORT_SCHEMA_VERSION,
-      dandisetId: cfg.dandisetId,
-      sessionStartedAt: batchSessionStartedAt,
-      updatedAt: new Date().toISOString(),
-      summary: {
-        totalBytes,
-        hashMBps: bytesPerSecToMBps(hashRate.bytesPerSec),
-        uploadMBps: bytesPerSecToMBps(uploadRate.bytesPerSec),
-        filesTotal: totalFiles,
-        filesDone: counts.done + counts.replaced,
-        filesErrored: counts.error,
-      },
-      files: Array.from(fileStats.values()),
-    };
-    try {
-      await uploadTransferReport(cfg, report);
-    } catch (e) {
-      console.warn("Failed to upload transfer report:", e);
-    }
-  }
+  activeReporters.delete(reporter);
+  await reporter.finish();
 }
 
 // Clears the uploader back to its just-loaded, no-files state: cancels any in-flight scanning or
 // uploading, drops the queued/hashed file bookkeeping, and hides the panels that only make sense
 // once files are present.
 function resetUploader(): void {
+  // Has to come first: a batch cut short here gets its last report, built from the records and
+  // counters cleared below and then sent in the background.
+  for (const reporter of activeReporters) void reporter.finish();
+  activeReporters.clear();
   resetSeq++; // whatever a running batch still does no longer counts
   for (const controller of activeHashes) controller.abort();
   for (const controller of activeUploads) controller.abort();

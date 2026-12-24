@@ -78,6 +78,11 @@ function hashCallFor(name: string): FakeHashCall {
   return call;
 }
 
+/** The names of the files listed in the nth report sent (from 0). */
+function reportedFiles(n: number): (string | undefined)[] {
+  return vi.mocked(uploadTransferReport).mock.calls[n][1].files.map((f) => f.path.split("/").pop());
+}
+
 async function flushFrame(): Promise<void> {
   await new Promise((r) => requestAnimationFrame(() => r(undefined)));
   await new Promise((r) => setTimeout(r, 0));
@@ -268,9 +273,9 @@ describe("a real (non-mock) upload batch", () => {
     expect(report.files).toHaveLength(9);
   });
 
-  it("Reset mid-batch abandons the queue and ignores every straggler", async () => {
+  it("Reset mid-batch reports on it once, abandons the queue and ignores every straggler", async () => {
     pickFolder([
-      fakeFolderFile("r1.bin", "base3/r1.bin", 10),
+      fakeFolderFile("r1.bin", "base3/r1.bin", 10_000_000),
       fakeFolderFile("r2.bin", "base3/r2.bin", 20),
       fakeFolderFile("r3.bin", "base3/r3.bin", 30),
     ]);
@@ -286,6 +291,8 @@ describe("a real (non-mock) upload batch", () => {
     await vi.waitFor(() => {
       expect(uploadProgressByName.has("r1.bin")).toBe(true);
     });
+    fakeNow += 2000;
+    uploadProgressByName.get("r1.bin")!(5_000_000);
 
     el("reset-all-btn").click();
 
@@ -297,13 +304,22 @@ describe("a real (non-mock) upload batch", () => {
     // …and the stragglers land harmlessly: a late scan tick, a late upload tick, and a hash
     // settling for a file the reset already forgot (its abort was deliberately ignored).
     hashCallFor("r2.bin").onProgress(0.5);
-    uploadProgressByName.get("r1.bin")!(5);
+    uploadProgressByName.get("r1.bin")!(6_000_000);
     hashCallFor("r3.bin").resolve("etag-r3.bin");
     await new Promise((r) => setTimeout(r, 25));
 
     expect(document.querySelectorAll("#file-list .file-item")).toHaveLength(0);
-    // The reset batch produced no additional transfer report (its stats were wiped).
-    expect(uploadTransferReport).toHaveBeenCalledTimes(2);
+    // One last report on the reset batch, as it stood when Reset was clicked. Like every report it
+    // covers the session so far, which is the 9 earlier files.
+    expect(uploadTransferReport).toHaveBeenCalledTimes(3);
+    const report = vi.mocked(uploadTransferReport).mock.calls[2][1];
+    expect(report.summary).toMatchObject({ filesTotal: 12, filesDone: 3, filesErrored: 4 });
+    expect(report.files).toHaveLength(12);
+    const [r1, r2, r3] = report.files.slice(9);
+    expect(r1).toMatchObject({ path: "sourcedata/raw/base3/r1.bin", status: "pending", checksum: { MBps: 0 } });
+    expect(r1.upload).toMatchObject({ MBps: 2.5 }); // 5 MB in 2 seconds
+    expect(r2).toMatchObject({ path: "sourcedata/raw/base3/r2.bin", status: "pending", checksum: null, upload: null });
+    expect(r3).toMatchObject({ path: "sourcedata/raw/base3/r3.bin", status: "pending", checksum: null, upload: null });
     // r1's upload was cut short and r2's scan never finished: neither shows up in the next batch's
     // totals, and r2 is not uploaded after all.
     expect(el("progress-footer-left").textContent).toBe("");
@@ -325,13 +341,17 @@ describe("a real (non-mock) upload batch", () => {
     }
     await uploadUntilParked("late.bin");
     el("reset-all-btn").click();
+    await vi.waitFor(() => {
+      expect(uploadTransferReport).toHaveBeenCalledTimes(4);
+    });
+    expect(reportedFiles(3)).toEqual(["late.bin"]);
     await uploadUntilParked("next.bin");
 
     parkedUploads.get("late.bin")!("cancelled");
     await new Promise((r) => setTimeout(r, 25));
     // next.bin is still uploading, so it can still be cancelled and there is nothing to report yet.
     expect(el("cancel-all-btn").hidden).toBe(false);
-    expect(uploadTransferReport).toHaveBeenCalledTimes(2);
+    expect(uploadTransferReport).toHaveBeenCalledTimes(4);
     // It also still counts as active, without which its time left would read "—".
     uploadProgressByName.get("next.bin")!(2);
     await flushFrame();
@@ -342,13 +362,17 @@ describe("a real (non-mock) upload batch", () => {
 
     parkedUploads.get("next.bin")!("done");
     await vi.waitFor(() => {
-      expect(uploadTransferReport).toHaveBeenCalledTimes(3);
+      expect(uploadTransferReport).toHaveBeenCalledTimes(5);
     });
     expect(el("progress-footer-left").textContent).toBe("1 done");
     expect(el("progress-upload-files").textContent).toBe("1 of 1");
-    const report = vi.mocked(uploadTransferReport).mock.calls[2][1] as TransferReport;
-    expect(report.files.map((f) => f.path.split("/").pop())).toEqual(["next.bin"]);
+    expect(reportedFiles(4)).toEqual(["next.bin"]);
+  });
+
+  it("sends nothing for a Reset with no batch running", async () => {
     el("reset-all-btn").click();
+    await new Promise((r) => setTimeout(r, 25));
+    expect(uploadTransferReport).toHaveBeenCalledTimes(5);
   });
 
   it("labels a folder pick that has no folder name at all", async () => {
