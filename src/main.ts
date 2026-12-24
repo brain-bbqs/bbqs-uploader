@@ -84,6 +84,9 @@ let uploadBatchActive = false;
 // signal would treat that lull as real (near-zero) throughput and decay the ETA toward
 // nonsense instead of freezing it the way a genuine stall does (see `stopped` in renderPhaseBar).
 let activeUploadTransfers = 0;
+// Bumped by every Reset. Files a running batch had in flight still settle after one, when everything
+// above and below may already belong to the next batch, so a batch checks this before it acts.
+let resetSeq = 0;
 // Set once at startup by "?test&mock_upload=N" (see readTestMockUploadCount()); while true, every
 // file — mock or genuinely dropped — is scanned/uploaded by the simulated timers below instead of
 // the real hash pool and network, since this mode exists purely to showcase the UI. Not meant to
@@ -1291,8 +1294,8 @@ async function startUpload(): Promise<void> {
   const selectedBatch = selection.consumeSelected();
   if (!selectedBatch.length) return;
   if (sessionStartedAt === null) sessionStartedAt = new Date().toISOString();
-  // Captured now because a Reset clicked mid-batch nulls the module-level field; the report at
-  // the end of this batch should still carry the value this batch actually started with.
+  // Captured while it is known to be set: only a Reset clears it, and a batch that was Reset sends
+  // no report.
   const batchSessionStartedAt = sessionStartedAt;
   const batch: { file: File; row: FileRow; path: string }[] = [];
   for (const f of selectedBatch) {
@@ -1320,6 +1323,7 @@ async function startUpload(): Promise<void> {
   updateCancelAllVisibility();
   updateProgressSummary();
   const cfg = currentConfig();
+  const seq = resetSeq;
 
   await runQueue(batch, FILE_CONCURRENCY, async ({ file, row, path }) => {
     // A Reset clicked mid-batch drops every file's hash job out from under this still-running
@@ -1330,6 +1334,7 @@ async function startUpload(): Promise<void> {
     // signal — until then it isn't moving any bytes yet, regardless of how many other files in
     // the batch already are. The hash job itself is unaffected by awaiting it again once settled.
     await job.promise.catch(() => {});
+    if (seq !== resetSeq) return;
     activeUploadTransfers++;
     const uploadStarted = performance.now();
     const uploadStartedAtIso = new Date().toISOString();
@@ -1339,8 +1344,9 @@ async function startUpload(): Promise<void> {
         ? await mockUploadFile(row, file, job, (bytesDone) => reportUploadBytes(file, bytesDone))
         : await uploadFile(row, file, path, cfg, activeUploads, job, (bytesDone) => reportUploadBytes(file, bytesDone));
     } finally {
-      activeUploadTransfers--;
+      if (seq === resetSeq) activeUploadTransfers--;
     }
+    if (seq !== resetSeq) return;
     counts[outcome]++;
     const stats = fileStats.get(file);
     if (stats) {
@@ -1370,6 +1376,7 @@ async function startUpload(): Promise<void> {
     }
     updateProgressSummary();
   });
+  if (seq !== resetSeq) return;
 
   uploadBatchActive = false;
   updateCancelAllVisibility();
@@ -1377,12 +1384,9 @@ async function startUpload(): Promise<void> {
   updateIgnoreBoxDisabled();
 
   // Mock mode has no real API to post to; skip it the same way the rest of the mock path never
-  // touches the network. Also skip a batch that got Reset out from under this still-running
-  // upload: resetUploader() clears fileStats (among everything else this function reads), so an
-  // empty files array here means there's nothing real left to report, not a batch of zero files.
-  // And skip a batch uploadFile blocked, for being signed out say: the archive would refuse the report too.
-  const files = Array.from(fileStats.values());
-  if (!mockMode && files.length > 0 && !configProblems(cfg).length) {
+  // touches the network. Also skip a batch uploadFile blocked, for being signed out say: the
+  // archive would refuse the report too.
+  if (!mockMode && !configProblems(cfg).length) {
     const report: TransferReport = {
       schemaVersion: TRANSFER_REPORT_SCHEMA_VERSION,
       dandisetId: cfg.dandisetId,
@@ -1396,7 +1400,7 @@ async function startUpload(): Promise<void> {
         filesDone: counts.done + counts.replaced,
         filesErrored: counts.error,
       },
-      files,
+      files: Array.from(fileStats.values()),
     };
     try {
       await uploadTransferReport(cfg, report);
@@ -1410,6 +1414,7 @@ async function startUpload(): Promise<void> {
 // uploading, drops the queued/hashed file bookkeeping, and hides the panels that only make sense
 // once files are present.
 function resetUploader(): void {
+  resetSeq++; // whatever a running batch still does no longer counts
   for (const controller of activeHashes) controller.abort();
   for (const controller of activeUploads) controller.abort();
   clearRemoteBrowse();

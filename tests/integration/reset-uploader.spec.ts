@@ -57,7 +57,11 @@ test("Reset mid-upload does not log an error and leaves the uploader empty", asy
   await expect(page.locator("#progress-summary")).toBeHidden();
   await expect(page.locator("#dest-root")).toBeHidden();
 
-  // The uploader is still usable afterward: a fresh drop queues cleanly.
+  // The uploader is still usable afterward: a fresh drop queues cleanly, and its upload counts from
+  // zero rather than on top of the files the Reset cut short.
   await dropFile(page, { name: "after-reset.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(32) });
   await expect(page.locator("#upload-all-btn")).toHaveText("Upload 1 file (32 B)");
+  await page.locator("#upload-all-btn").click();
+  await expect(page.locator("#progress-footer-left")).toHaveText("1 done");
+  await expect(page.locator("#progress-upload-files")).toHaveText("1 of 1");
 });
