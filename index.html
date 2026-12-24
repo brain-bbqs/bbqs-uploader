@@ -304,6 +304,14 @@
                 <span id="progress-upload-files" class="progress-chip-value"></span>
               </div>
             </div>
+            <!-- The live region itself stays in the page: screen readers announce what appears inside
+                 one more reliably than a region that is itself unhidden. -->
+            <div role="status">
+              <div id="slow-transfer-hint" class="slow-transfer-hint" hidden>
+                <span id="slow-transfer-text"></span>
+                <button type="button" id="slow-transfer-btn" class="mini-btn">See recommendations</button>
+              </div>
+            </div>
           </div>
           <div class="progress-summary-footer">
             <span id="progress-footer-left"></span>

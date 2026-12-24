@@ -43,6 +43,7 @@ import {
 import { createHashPool } from "./lib/etag-worker";
 import { openChecksumCache, checksumCacheKey } from "./lib/checksum-cache";
 import { planParts } from "./lib/etag";
+import { createSlowTransferMonitor, slowTransferMessage, type SlowTransfer } from "./lib/slow-transfer";
 import { settingsStore, THEME_KEY, loadSpeedTipsCollapsed, saveSpeedTipsCollapsed } from "./lib/settings";
 import { startLogin, handleRedirectCallback, ensureFreshToken, revokeToken } from "./lib/oauth";
 import { generateMockDroppedFiles, mockPhaseDurationMs, simulateProgress } from "./lib/mockUpload";
@@ -242,6 +243,17 @@ function startMockHashing(file: File, row: FileRow): HashJob {
   );
 }
 
+// Debug-only escape hatch for looking at the slow-transfer hint: "?test&mock_upload=N&slow_transfer"
+// shows it for as long as the mock files upload, and gives those more time than usual. No effect on
+// a real upload; see docs/README.md.
+function readTestSlowTransferOverride(): boolean {
+  const params = new URLSearchParams(window.location.search);
+  return params.has("test") && params.has("slow_transfer");
+}
+const slowTransferPreview = readTestSlowTransferOverride();
+const SLOW_PREVIEW: SlowTransfer = { side: "network", bytesPerSec: 4 * 1024 * 1024 };
+const SLOW_PREVIEW_STRETCH = 10;
+
 // Mock counterpart to uploadFile(): animates the "Uploading" phase instead of hitting the real
 // API, always finishing as "Done" unless cancelled — there's no real network to fail against.
 async function mockUploadFile(
@@ -256,7 +268,8 @@ async function mockUploadFile(
     await hashJob.promise;
     row.setProgress(0);
     row.setBadge("Uploading", "upload");
-    await simulateProgress(file.size, mockPhaseDurationMs(file.size), abort.signal, (bytesDone) => {
+    const durationMs = mockPhaseDurationMs(file.size) * (slowTransferPreview ? SLOW_PREVIEW_STRETCH : 1);
+    await simulateProgress(file.size, durationMs, abort.signal, (bytesDone) => {
       const fraction = file.size > 0 ? bytesDone / file.size : 1;
       row.setProgress(fraction);
       row.setStatus(`${(fraction * 100).toFixed(0)}%`);
@@ -324,6 +337,9 @@ interface RateTracker {
 const hashRate: RateTracker = { lastSampleTime: null, lastSampleBytes: 0, bytesPerSec: 0, firstProgressTime: null };
 const uploadRate: RateTracker = { lastSampleTime: null, lastSampleBytes: 0, bytesPerSec: 0, firstProgressTime: null };
 
+// Watches for a transfer slow enough that better equipment would help; see SLOW_TRANSFER for when.
+const slowTransfer = createSlowTransferMonitor();
+
 function sampleRate(tracker: RateTracker, doneBytes: number): number {
   const now = performance.now();
   if (tracker.lastSampleTime === null) {
@@ -364,6 +380,7 @@ function reportHashBytes(file: File, bytesDone: number): void {
   const rounded = Math.round(bytesDone);
   const prev = lastHashBytes.get(file) ?? 0;
   hashDoneBytes += rounded - prev;
+  slowTransfer.addBytes("drive", rounded - prev, file.size);
   lastHashBytes.set(file, rounded);
   scheduleProgressUpdate();
 }
@@ -374,6 +391,7 @@ function reportUploadBytes(file: File, bytesDone: number): void {
   const rounded = Math.round(bytesDone);
   const prev = lastUploadBytes.get(file) ?? 0;
   uploadDoneBytes += rounded - prev;
+  slowTransfer.addBytes("network", rounded - prev, file.size);
   lastUploadBytes.set(file, rounded);
   scheduleProgressUpdate();
 }
@@ -482,6 +500,29 @@ function updateProgressSummary(): void {
   if (counts.blocked) leftParts.push(`${counts.blocked} blocked`);
   els.progressFooterLeft.textContent = leftParts.join(", ");
   els.progressFooterMid.textContent = counts.replaced ? `${counts.replaced} replaced` : "";
+  renderSlowTransferHint(currentSlowTransfer());
+}
+
+function currentSlowTransfer(): SlowTransfer | null {
+  const scanning = activeHashes.size > 0;
+  const uploading = activeUploadTransfers > 0;
+  if (mockMode && slowTransferPreview) return uploading ? SLOW_PREVIEW : null;
+  return slowTransfer.check(performance.now(), {
+    drive: { status: scanning ? "running" : "over", bytesLeft: totalBytes - hashDoneBytes },
+    network: {
+      // Every scan of a batch starts with it, but a file is only sent once its own scan is done.
+      status: uploading ? "running" : scanning ? "waiting" : "over",
+      bytesLeft: totalBytes - uploadDoneBytes,
+    },
+  });
+}
+
+function renderSlowTransferHint(slow: SlowTransfer | null): void {
+  els.slowTransferHint.hidden = slow === null;
+  if (!slow) return;
+  // Written only when it changes, or a screen reader would start over at every update.
+  const message = slowTransferMessage(slow);
+  if (els.slowTransferText.textContent !== message) els.slowTransferText.textContent = message;
 }
 
 // The slider's ruler is drawn at fixed percentages of the track — a tick per possible value
@@ -543,6 +584,12 @@ els.speedTipsToggle.addEventListener("click", () => {
   const collapsed = els.speedTipsToggle.getAttribute("aria-expanded") === "true";
   setSpeedTipsCollapsed(collapsed);
   saveSpeedTipsCollapsed(collapsed);
+});
+// Opens the card for now only: whoever minimized it finds it minimized again next time.
+els.slowTransferBtn.addEventListener("click", () => {
+  setSpeedTipsCollapsed(false);
+  els.speedTipsToggle.focus({ preventScroll: true });
+  els.speedTipsToggle.scrollIntoView({ block: "start" });
 });
 
 let oauthTokens: OAuthTokenSet | null = null;
@@ -1456,6 +1503,7 @@ function resetUploader(): void {
     tracker.bytesPerSec = 0;
     tracker.firstProgressTime = null;
   }
+  slowTransfer.reset();
 
   uploadBatchActive = false;
   activeUploadTransfers = 0;
@@ -1603,6 +1651,7 @@ els.uploadAllBtn.addEventListener("click", () => void startUpload());
 els.cancelAllBtn.addEventListener("click", () => {
   for (const controller of activeHashes) controller.abort();
   for (const controller of activeUploads) controller.abort();
+  slowTransfer.reset();
 });
 els.resetAllBtn.addEventListener("click", resetUploader);
 els.clearScanCacheBtn.addEventListener("click", () => {
