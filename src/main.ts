@@ -159,7 +159,11 @@ function registerHashJob(
       // hashed before settling; a partial scan still records the rate it managed up to that point.
       const stats = fileStats.get(file);
       const bytesDone = lastHashBytes.get(file) ?? 0;
-      if (hashJobs.has(file)) hashBytesGivenUp += file.size - bytesDone;
+      if (hashJobs.has(file)) {
+        hashBytesGivenUp += file.size - bytesDone;
+        // It will not be sent either, and the upload queue may only get to it much later.
+        uploadBytesGivenUp += file.size;
+      }
       if (stats && bytesDone > 0) {
         const durationSec = (performance.now() - checksumStarted) / 1000;
         stats.checksum = {
@@ -396,8 +400,9 @@ function reportUploadBytes(file: File, bytesDone: number): void {
   const rounded = Math.round(bytesDone);
   const prev = lastUploadBytes.get(file) ?? 0;
   uploadDoneBytes += rounded - prev;
-  // A file gets to its full size by a credit: it failed, or the archive already has its content. Other
-  // parts of a failed file may still report after that. Neither step says how fast the transfer is.
+  // A file gets to its full size by a credit: it failed, the archive already has its content, or the
+  // archive has checked what was sent (progress stops at 99.9% until then). Other parts of a failed
+  // file may still report after that. None of these steps says how fast the transfer is.
   if (rounded < file.size && prev < file.size) {
     slowTransfer.addBytes(performance.now(), "network", rounded - prev, file.size);
   }
@@ -1393,8 +1398,13 @@ async function startUpload(): Promise<void> {
     // Wait out this file's own scan before counting it toward the upload phase's "active"
     // signal — until then it isn't moving any bytes yet, regardless of how many other files in
     // the batch already are. The hash job itself is unaffected by awaiting it again once settled.
-    await job.promise.catch(() => {});
+    const scanned = await job.promise.then(
+      () => true,
+      () => false,
+    );
     if (seq !== resetSeq) return;
+    // Given up when its scan ended; from here on the outcome below accounts for its bytes.
+    if (!scanned) uploadBytesGivenUp -= file.size;
     activeUploadTransfers++;
     const uploadStarted = performance.now();
     const uploadStartedAtIso = new Date().toISOString();

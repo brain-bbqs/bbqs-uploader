@@ -265,6 +265,59 @@ describe("the slow-transfer hint", () => {
     await flushMicrotasks();
   });
 
+  it("leaves out a cancelled or failed scan before the upload queue gets to it", async () => {
+    await startBatchOf({
+      "first.bin": FILE_SIZE,
+      "second.bin": FILE_SIZE,
+      "short-1.bin": 5_000_000_000,
+      "short-2.bin": 5_000_000_000,
+      "unreadable.bin": FILE_SIZE,
+      "still-scanning.bin": FILE_SIZE,
+    });
+    for (const scan of scans.slice(0, 4)) scan.resolve("etag");
+    scans[4].reject(new Error("The file could not be read."));
+    await flushMicrotasks();
+    await runAt(4 * 1024 * 1024, [0, 5], uploaded);
+    el("cancel-all-btn").click();
+    await vi.advanceTimersByTimeAsync(500);
+
+    // The two short files take both turns now, and are less than an hour of work together.
+    expect(uploads).toHaveLength(4);
+    expect(el("progress-footer-left").textContent).toBe("2 cancelled");
+    await runAt(4 * 1024 * 1024, [0, 65], uploaded);
+    expect(hint().hidden).toBe(true);
+
+    // Once the queue has been through all of them, nothing is left, so a long file counts in full.
+    for (const upload of uploads.slice(2)) upload.finish("done");
+    await flushMicrotasks();
+    expect(el("progress-footer-left").textContent).toBe("2 done, 1 error, 3 cancelled");
+    await startBatch("long.bin");
+    await finishScans();
+    await runAt(4 * 1024 * 1024, [0, 65], uploaded);
+    expect(hint().hidden).toBe(false);
+    el("reset-all-btn").click();
+    await flushMicrotasks();
+  });
+
+  it("forgets on Reset what was left behind, by a Cancel before it or by the Reset itself", async () => {
+    await startBatch("cancelled.bin");
+    el("cancel-all-btn").click();
+    await flushMicrotasks();
+    await startBatch("still-scanning.bin");
+    el("reset-all-btn").click();
+    await flushMicrotasks();
+
+    await startBatch("fresh.bin");
+    await runAt(30 * 1024 * 1024, [0, 65], scanned);
+    expect(hint().hidden).toBe(false);
+    await finishScans();
+    expect(hint().hidden).toBe(true);
+    await runAt(4 * 1024 * 1024, [0, 65], uploaded);
+    expect(hint().hidden).toBe(false);
+    el("reset-all-btn").click();
+    await flushMicrotasks();
+  });
+
   it("goes away on Reset, and the next batch is measured from its own start", async () => {
     await startBatch("b.bin");
     await finishScans();
