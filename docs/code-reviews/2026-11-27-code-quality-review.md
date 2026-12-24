@@ -197,13 +197,14 @@ None: this is the first review kept at this location.
 - **Confidence it's safe**: **High**, with one stated difference. For a `next` that is not an absolute URL (a relative path, or `//host/x`), today's code follows it and `nextPagePath` stops. INFERRED that the archive returns absolute `next` URLs (the Django REST framework default); every test input is absolute, foreign or null. Tried: 346 tests pass.
 - **Verification**: `npm run typecheck && npm test`. `tests/unit/remote-listing.test.ts:46`, `:62` and `tests/unit/upload-pipeline.test.ts:163-176` cover the same-host and foreign-host pages.
 
-#### DUP-2: The per-phase statistics object is built four times <a id="dup-2"></a>
+#### DUP-2: The per-phase statistics object is built four times (`APPLIED`) <a id="dup-2"></a>
 
 - **Location**: `src/main.ts:133-138`, `:158-163`, `:1348-1353`, `:1361-1366`. The shape is also written out twice at `src/lib/transfer-report.ts:28-29`.
 - **Issue**: four copies of `{ startedAt, completedAt: new Date().toISOString(), MBps: durationSec > 0 ? bytesPerSecToMBps(bytes / durationSec) : 0 }`, differing only in the start variables and the byte count.
 - **Proposed change**: in `src/lib/transfer-report.ts`, name the shape `PhaseStats` (the schema already calls it `phaseStats`, `src/schemas/transfer-report.v1.schema.json:63`) and add `phaseStats(startedAt: string, startedMs: number, bytes: number): PhaseStats`. Call it at the four sites.
 - **Confidence it's safe**: **High**. Tried: the 26 `main.*` suites (120 tests) pass, with typecheck, lint and format clean. No test pins a non-zero rate or a timestamp (only `MBps: 0` under a frozen clock, `tests/unit/main.real-upload.test.ts:205-218`), so check the byte argument at each site by reading.
 - **Verification**: `npm run typecheck && npm test`.
+- **Applied**, with the start time and the start of the clock in one `PhaseStart` value (from `startPhase()`) rather than two arguments, since a report written mid-upload needs both for a file still in flight.
 
 #### DUP-3: "List what the archive holds" is written out in two functions <a id="dup-3"></a>
 

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://upload.brain-bbqs.org/schemas/transfer-report.v1.schema.json",
   "title": "BBQS uploader transfer report",
-  "description": "One JSON packet per \"Upload\" batch, posted to sourcedata/raw/.transfer/transfer-<timestamp>.json (see src/lib/transfer-report.ts). A performance record of that batch's per-file checksum/upload throughput and a session summary, not a manifest of what was uploaded (DANDI's own asset listing already covers that).",
+  "description": "One JSON packet per \"Upload\" batch, posted to sourcedata/raw/.transfer/transfer-<timestamp>.json (see src/lib/transfer-report.ts), where <timestamp> is when the batch started. The file is replaced in place while the batch runs and once more when it ends, so a batch that never got to its end leaves its last snapshot. A performance record of that batch's per-file checksum/upload throughput and a session summary, not a manifest of what was uploaded (DANDI's own asset listing already covers that).",
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "dandisetId", "sessionStartedAt", "updatedAt", "summary", "files"],
@@ -23,7 +23,7 @@
     "updatedAt": {
       "type": "string",
       "format": "date-time",
-      "description": "ISO 8601 timestamp this report was generated; also the value the report's own filename is keyed on."
+      "description": "ISO 8601 timestamp this report was generated. It moves on with every report on the same batch, unlike the filename, which is keyed on when the batch started."
     },
     "summary": {
       "type": "object",
@@ -86,16 +86,16 @@
         "sizeBytes": { "type": "integer", "minimum": 0 },
         "checksum": {
           "oneOf": [{ "$ref": "#/$defs/phaseStats" }, { "type": "null" }],
-          "description": "null when not a single chunk was hashed before the job settled (e.g. cancelled immediately); otherwise the rate achieved, whether the checksum finished or was cancelled partway through."
+          "description": "null when not a single chunk was hashed before the job settled (e.g. cancelled immediately), or when it had not settled yet; otherwise the rate achieved, whether the checksum finished or was cancelled partway through."
         },
         "upload": {
           "oneOf": [{ "$ref": "#/$defs/phaseStats" }, { "type": "null" }],
-          "description": "null when not a single byte was transferred (blocked, errored, or cancelled immediately); otherwise the rate achieved, whether the upload finished or was cancelled partway through."
+          "description": "null when there is no rate to give (blocked, errored, cancelled immediately, not started yet, or just about to settle); otherwise the rate achieved, whether the upload finished, was cancelled partway through, or was still running when the report was generated (completedAt is then that moment, and status is \"pending\")."
         },
         "status": {
           "type": "string",
           "enum": ["pending", "blocked", "cancelled", "error", "replaced", "done"],
-          "description": "\"pending\" means the file was queued but this batch never reached it (see UploadOutcome in src/ui/processFile.ts for the rest)."
+          "description": "\"pending\" means the file had not settled when the report was generated: it was still waiting its turn, or still being scanned or uploaded (see UploadOutcome in src/ui/processFile.ts for the rest)."
         }
       }
     }

@@ -1,5 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { uploadTransferReport, TRANSFER_REPORT_SCHEMA_VERSION } from "../../src/lib/transfer-report";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  phaseStats,
+  startPhase,
+  uploadTransferReport,
+  TRANSFER_REPORT_SCHEMA_VERSION,
+} from "../../src/lib/transfer-report";
 import type { TransferReport } from "../../src/lib/transfer-report";
 import { uploadBlob, findExistingAsset, createOrReplaceAsset } from "../../src/lib/upload-pipeline";
 import type { ArchiveConfig } from "@brain-bbqs/ember-client";
@@ -17,12 +22,15 @@ const cfg: ArchiveConfig = {
   dandisetId: "000123",
 };
 
-function makeReport(): TransferReport {
+const BATCH_STARTED_AT = "2026-01-02T03:00:59.001Z";
+const BATCH_PATH = "sourcedata/raw/.transfer/transfer-2026-01-02T03-00-59-001Z.json";
+
+function makeReport(updatedAt = "2026-01-02T03:04:05.678Z"): TransferReport {
   return {
     schemaVersion: TRANSFER_REPORT_SCHEMA_VERSION,
     dandisetId: "000123",
     sessionStartedAt: "2026-01-02T03:00:00.000Z",
-    updatedAt: "2026-01-02T03:04:05.678Z",
+    updatedAt,
     summary: { totalBytes: 10, hashMBps: 1, uploadMBps: 2, filesTotal: 1, filesDone: 1, filesErrored: 0 },
     files: [
       {
@@ -48,33 +56,29 @@ beforeEach(() => {
 });
 
 describe("uploadTransferReport", () => {
-  it("uploads the report JSON to a hidden path keyed on the completion timestamp", async () => {
-    await uploadTransferReport(cfg, makeReport());
+  it("uploads the report JSON to a hidden path keyed on when the batch started", async () => {
+    await uploadTransferReport(cfg, makeReport(), BATCH_STARTED_AT);
 
-    const expectedPath = "sourcedata/raw/.transfer/transfer-2026-01-02T03-04-05-678Z.json";
-    expect(findExistingAssetMock).toHaveBeenCalledWith(cfg, expectedPath);
-    expect(createOrReplaceAssetMock).toHaveBeenCalledWith(cfg, expectedPath, "blob-1", null, "application/json");
+    expect(findExistingAssetMock).toHaveBeenCalledWith(cfg, BATCH_PATH);
+    expect(createOrReplaceAssetMock).toHaveBeenCalledWith(cfg, BATCH_PATH, "blob-1", null, "application/json");
 
     // The uploaded file is the pretty-printed report itself, named after the path's last segment.
     const [, file, etag, parts] = uploadBlobMock.mock.calls[0];
-    expect(file.name).toBe("transfer-2026-01-02T03-04-05-678Z.json");
+    expect(file.name).toBe("transfer-2026-01-02T03-00-59-001Z.json");
     expect(file.type).toBe("application/json");
     expect(JSON.parse(await file.text())).toEqual(makeReport());
     expect(parts).toHaveLength(1);
     expect(etag).toMatch(/^[0-9a-f]{32}-1$/);
   });
 
-  it("replaces an existing report asset at the same path instead of duplicating it", async () => {
-    findExistingAssetMock.mockResolvedValue({
-      asset_id: "existing-asset",
-      path: "sourcedata/raw/.transfer/transfer-2026-01-02T03-04-05-678Z.json",
-    });
+  it("replaces the batch's earlier report instead of adding another", async () => {
+    findExistingAssetMock.mockResolvedValue({ asset_id: "existing-asset", path: BATCH_PATH });
 
-    await uploadTransferReport(cfg, makeReport());
+    await uploadTransferReport(cfg, makeReport("2026-01-02T03:09:05.678Z"), BATCH_STARTED_AT);
 
     expect(createOrReplaceAssetMock).toHaveBeenCalledWith(
       cfg,
-      expect.any(String),
+      BATCH_PATH,
       "blob-1",
       "existing-asset",
       "application/json",
@@ -83,7 +87,31 @@ describe("uploadTransferReport", () => {
 
   it("threads the abort signal through to the blob upload", async () => {
     const controller = new AbortController();
-    await uploadTransferReport(cfg, makeReport(), controller.signal);
+    await uploadTransferReport(cfg, makeReport(), BATCH_STARTED_AT, controller.signal);
     expect(uploadBlobMock.mock.calls[0][5]).toBe(controller.signal);
+  });
+});
+
+describe("phaseStats", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date("2026-01-02T03:04:05.000Z") });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("gives the average rate from the start until now, in decimal megabytes", () => {
+    const start = startPhase();
+    vi.advanceTimersByTime(4000);
+    expect(phaseStats(start, 10_000_000)).toEqual({
+      startedAt: "2026-01-02T03:04:05.000Z",
+      completedAt: "2026-01-02T03:04:09.000Z",
+      MBps: 2.5,
+    });
+  });
+
+  it("settles for a rate of 0 when no time has passed", () => {
+    expect(phaseStats(startPhase(), 10_000_000).MBps).toBe(0);
   });
 });

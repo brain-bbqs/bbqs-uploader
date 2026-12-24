@@ -2,6 +2,12 @@ import type { Page, Route } from "@playwright/test";
 import { API } from "./auth";
 
 export const S3 = "https://mock-s3.test";
+/** What the mocked storage answers a part upload with; the client reads the ETag across origins. */
+export const S3_PART_HEADERS = {
+  ETag: '"abc123"',
+  "Access-Control-Expose-Headers": "ETag",
+  "Access-Control-Allow-Origin": "*",
+};
 
 export interface MockUploadApiOptions {
   /** Size the mocked /uploads/initialize/ response reports for its single part. Must match the
@@ -35,15 +41,7 @@ export async function mockUploadApi(page: Page, { partSize = 32 }: MockUploadApi
     }),
   );
   await page.route(`${S3}/part-1`, (route: Route) =>
-    route.fulfill({
-      status: 200,
-      headers: {
-        ETag: '"abc123"',
-        "Access-Control-Expose-Headers": "ETag",
-        "Access-Control-Allow-Origin": "*",
-      },
-      body: "",
-    }),
+    route.fulfill({ status: 200, headers: S3_PART_HEADERS, body: "" }),
   );
   await page.route(`${API}/uploads/upload-1/complete/`, (route: Route) =>
     route.fulfill({ json: { complete_url: `${S3}/complete`, body: "<complete/>" } }),
