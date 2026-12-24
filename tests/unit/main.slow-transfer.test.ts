@@ -6,7 +6,7 @@
 // slow-transfer.test.ts.
 import "fake-indexeddb/auto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { bootMain, el, fakeFolderFile, pickFolder } from "./helpers/mainHarness";
+import { bootMain, el, fakeFolderFile, flushMicrotasks, pickFolder, useFakeClock } from "./helpers/mainHarness";
 import { SPEED_TIPS_COLLAPSED_KEY } from "../../src/lib/settings";
 import { createHashPool } from "../../src/lib/etag-worker";
 import { uploadFile, type UploadOutcome } from "../../src/ui/processFile";
@@ -19,21 +19,19 @@ vi.mock("../../src/ui/processFile", async (importOriginal) => ({
 
 const FILE_SIZE = 1_000_000_000_000;
 
-// How to move the scans of the running batch along, and the upload that started last.
-let scans: { onProgress: (fraction: number) => void; resolve: (etag: string) => void }[] = [];
-let onUploadProgress: (bytesDone: number) => void;
-let finishUpload: () => void;
+// How to move the scans and the uploads of the running batch along, each in the order they started.
+let scans: {
+  onProgress: (fraction: number) => void;
+  resolve: (etag: string) => void;
+  reject: (error: Error) => void;
+}[] = [];
+let uploads: { onProgress: (bytesDone: number) => void; finish: (outcome: "done" | "error") => void }[] = [];
 const scrollIntoView = vi.fn();
 
 const hint = () => el("slow-transfer-hint");
 
-// Lets the promise chains between timers settle (fake timers never block microtasks).
-async function flushMicrotasks(turns = 25): Promise<void> {
-  for (let i = 0; i < turns; i++) await Promise.resolve();
-}
-
 const scanned = (bytesDone: number) => scans[0].onProgress(bytesDone / FILE_SIZE);
-const uploaded = (bytesDone: number) => onUploadProgress(bytesDone);
+const uploaded = (bytesDone: number) => uploads.at(-1)!.onProgress(bytesDone);
 
 /** Moves the file along at a steady speed, a step a second, from one second of its phase to another. */
 async function runAt(
@@ -42,14 +40,19 @@ async function runAt(
   report: (bytesDone: number) => void,
 ): Promise<void> {
   for (let second = from + 1; second <= to; second++) {
-    report(bytesPerSec * second);
     await vi.advanceTimersByTimeAsync(1000);
+    report(bytesPerSec * second);
   }
 }
 
 async function startBatch(...names: string[]): Promise<void> {
+  await startBatchOf(Object.fromEntries(names.map((name) => [name, FILE_SIZE])));
+}
+
+async function startBatchOf(sizes: Record<string, number>): Promise<void> {
   scans = [];
-  pickFolder(names.map((name) => fakeFolderFile(name, `base/${name}`, FILE_SIZE)));
+  uploads = [];
+  pickFolder(Object.entries(sizes).map(([name, size]) => fakeFolderFile(name, `base/${name}`, size)));
   await flushMicrotasks();
   el("upload-all-btn").click();
   await flushMicrotasks();
@@ -71,16 +74,32 @@ beforeAll(async () => {
   vi.mocked(createHashPool).mockReturnValue({
     hash: (_file, _parts, onProgress, signal) =>
       new Promise<string>((resolve, reject) => {
-        scans.push({ onProgress, resolve });
+        scans.push({ onProgress, resolve, reject });
         signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
       }),
   });
-  vi.mocked(uploadFile).mockImplementation(async (_row, file, _path, _cfg, activeUploads, _job, onProgress) => {
-    onUploadProgress = onProgress!;
+  vi.mocked(uploadFile).mockImplementation(async (_row, file, _path, _cfg, activeUploads, job, onProgress) => {
+    // What the real one makes of a scan that was cancelled or failed.
+    const scanError: unknown = await job.promise.then(
+      () => null,
+      (e: unknown) => e,
+    );
+    if (scanError instanceof DOMException) return "cancelled";
+    if (scanError) {
+      onProgress!(file.size);
+      return "error";
+    }
     const controller = new AbortController();
     activeUploads.add(controller);
     return new Promise<UploadOutcome>((resolve) => {
-      finishUpload = () => resolve("done");
+      uploads.push({
+        onProgress: onProgress!,
+        // Credits the whole file however much of it was sent, as the real one does.
+        finish: (outcome) => {
+          onProgress!(file.size);
+          resolve(outcome);
+        },
+      });
       controller.signal.addEventListener("abort", () => {
         activeUploads.delete(controller);
         // One of them takes a moment to stop, so that another upload starts while it still counts.
@@ -91,17 +110,7 @@ beforeAll(async () => {
   });
 
   await bootMain();
-  vi.useFakeTimers({
-    toFake: [
-      "setTimeout",
-      "clearTimeout",
-      "setInterval",
-      "clearInterval",
-      "requestAnimationFrame",
-      "cancelAnimationFrame",
-      "performance",
-    ],
-  });
+  useFakeClock();
 });
 
 afterAll(() => {
@@ -180,9 +189,77 @@ describe("the slow-transfer hint", () => {
     await runAt(4 * 1024 * 1024, [0, 65], uploaded);
     expect(hint().hidden).toBe(false);
 
-    finishUpload();
+    uploads[0].finish("done");
     await vi.advanceTimersByTimeAsync(10_000);
     expect(el("progress-footer-left").textContent).toBe("1 done");
+    expect(hint().hidden).toBe(false);
+    el("reset-all-btn").click();
+    await flushMicrotasks();
+  });
+
+  it("stays between two files while nothing is being sent, and goes away with the last one", async () => {
+    await startBatch("one.bin", "two.bin", "three.bin");
+    await finishScans();
+    await runAt(4 * 1024 * 1024, [0, 65], uploaded);
+    expect(hint().hidden).toBe(false);
+
+    // Both running uploads end before the third one starts.
+    for (const upload of uploads) upload.finish("done");
+    await flushMicrotasks();
+    expect(uploads).toHaveLength(3);
+    expect(hint().hidden).toBe(false);
+
+    uploads[2].finish("done");
+    await flushMicrotasks();
+    expect(el("progress-footer-left").textContent).toBe("3 done");
+    expect(hint().hidden).toBe(true);
+    el("reset-all-btn").click();
+  });
+
+  it("does not take the credit for a file that failed for speed", async () => {
+    await startBatch("fails.bin", "goes-on.bin");
+    await finishScans();
+    await runAt(4 * 1024 * 1024, [0, 65], uploaded);
+    const message = el("slow-transfer-text").textContent;
+    expect(hint().hidden).toBe(false);
+
+    uploads[0].finish("error");
+    await runAt(4 * 1024 * 1024, [65, 70], uploaded);
+    expect(el("progress-footer-left").textContent).toBe("1 error");
+    expect(hint().hidden).toBe(false);
+    // Another part of the failed file was still on its way.
+    uploads[0].onProgress(FILE_SIZE - 100_000_000);
+    await runAt(4 * 1024 * 1024, [70, 75], uploaded);
+    expect(hint().hidden).toBe(false);
+    expect(el("slow-transfer-text").textContent).toBe(message);
+    el("reset-all-btn").click();
+    await flushMicrotasks();
+  });
+
+  it("counts only the work that is still to be done, not what a Cancel or a failed scan left behind", async () => {
+    await startBatch("cancelled-upload.bin", "cancelled-scan.bin");
+    scans[0].resolve("etag");
+    await flushMicrotasks();
+    await runAt(4 * 1024 * 1024, [0, 5], uploaded);
+    el("cancel-all-btn").click();
+    await flushMicrotasks();
+    expect(el("progress-footer-left").textContent).toBe("2 cancelled");
+
+    // Less than an hour of work in each phase, with a file whose scan fails in between.
+    await startBatchOf({ "short.bin": 10_000_000_000, "unreadable.bin": FILE_SIZE });
+    scans[1].reject(new Error("The file could not be read."));
+    await runAt(4 * 1024 * 1024, [0, 65], (bytesDone) => scans[0].onProgress(bytesDone / 10_000_000_000));
+    expect(el("progress-footer-left").textContent).toBe("1 error, 2 cancelled");
+    expect(hint().hidden).toBe(true);
+    scans[0].resolve("etag");
+    await flushMicrotasks();
+    const { onProgress } = uploads[0];
+    await runAt(4 * 1024 * 1024, [0, 65], onProgress);
+    expect(hint().hidden).toBe(true);
+
+    // The same speed, with another file to send after this one.
+    await startBatch("long.bin");
+    await runAt(4 * 1024 * 1024, [65, 70], onProgress);
     expect(hint().hidden).toBe(false);
     el("reset-all-btn").click();
     await flushMicrotasks();

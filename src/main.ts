@@ -159,6 +159,7 @@ function registerHashJob(
       // hashed before settling; a partial scan still records the rate it managed up to that point.
       const stats = fileStats.get(file);
       const bytesDone = lastHashBytes.get(file) ?? 0;
+      if (hashJobs.has(file)) hashBytesGivenUp += file.size - bytesDone;
       if (stats && bytesDone > 0) {
         const durationSec = (performance.now() - checksumStarted) / 1000;
         stats.checksum = {
@@ -299,6 +300,10 @@ async function mockUploadFile(
 let totalBytes = 0;
 let hashDoneBytes = 0;
 let uploadDoneBytes = 0;
+// What a cancelled file or a failed scan left undone. It stays part of totalBytes, since the bars
+// freeze where a cancel landed, but it is no longer work that is left.
+let hashBytesGivenUp = 0;
+let uploadBytesGivenUp = 0;
 let hashedFiles = 0;
 let totalFiles = 0;
 const counts: Record<UploadOutcome, number> = { done: 0, replaced: 0, error: 0, cancelled: 0, blocked: 0 };
@@ -380,7 +385,7 @@ function reportHashBytes(file: File, bytesDone: number): void {
   const rounded = Math.round(bytesDone);
   const prev = lastHashBytes.get(file) ?? 0;
   hashDoneBytes += rounded - prev;
-  slowTransfer.addBytes("drive", rounded - prev, file.size);
+  slowTransfer.addBytes(performance.now(), "drive", rounded - prev, file.size);
   lastHashBytes.set(file, rounded);
   scheduleProgressUpdate();
 }
@@ -391,7 +396,11 @@ function reportUploadBytes(file: File, bytesDone: number): void {
   const rounded = Math.round(bytesDone);
   const prev = lastUploadBytes.get(file) ?? 0;
   uploadDoneBytes += rounded - prev;
-  slowTransfer.addBytes("network", rounded - prev, file.size);
+  // A file gets to its full size by a credit: it failed, or the archive already has its content. Other
+  // parts of a failed file may still report after that. Neither step says how fast the transfer is.
+  if (rounded < file.size && prev < file.size) {
+    slowTransfer.addBytes(performance.now(), "network", rounded - prev, file.size);
+  }
   lastUploadBytes.set(file, rounded);
   scheduleProgressUpdate();
 }
@@ -508,11 +517,15 @@ function currentSlowTransfer(): SlowTransfer | null {
   const uploading = activeUploadTransfers > 0;
   if (mockMode && slowTransferPreview) return uploading ? SLOW_PREVIEW : null;
   return slowTransfer.check(performance.now(), {
-    drive: { status: scanning ? "running" : "over", bytesLeft: totalBytes - hashDoneBytes },
+    drive: {
+      status: scanning ? "running" : "over",
+      bytesLeft: totalBytes - hashDoneBytes - hashBytesGivenUp,
+    },
     network: {
-      // Every scan of a batch starts with it, but a file is only sent once its own scan is done.
-      status: uploading ? "running" : scanning ? "waiting" : "over",
-      bytesLeft: totalBytes - uploadDoneBytes,
+      // Every scan of a batch starts with it, but a file is only sent once its own scan is done, and
+      // with one upload at a time nothing is being sent between two files.
+      status: uploading ? "running" : scanning || uploadBatchActive ? "waiting" : "over",
+      bytesLeft: totalBytes - uploadDoneBytes - uploadBytesGivenUp,
     },
   });
 }
@@ -1411,6 +1424,7 @@ async function startUpload(): Promise<void> {
         // "cancelled" leaves it uncredited and therefore trustworthy. Stays null (its initial
         // value) when not a single byte made it out before the cancel.
         const bytesDone = lastUploadBytes.get(file) ?? 0;
+        uploadBytesGivenUp += file.size - bytesDone;
         if (bytesDone > 0) {
           const durationSec = (performance.now() - uploadStarted) / 1000;
           stats.upload = {
@@ -1490,6 +1504,8 @@ function resetUploader(): void {
   totalBytes = 0;
   hashDoneBytes = 0;
   uploadDoneBytes = 0;
+  hashBytesGivenUp = 0;
+  uploadBytesGivenUp = 0;
   hashedFiles = 0;
   counts.done = 0;
   counts.replaced = 0;

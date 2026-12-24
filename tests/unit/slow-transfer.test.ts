@@ -24,7 +24,7 @@ interface Moving {
   status?: PhaseProgress["status"];
 }
 
-/** A batch on a clock of its own, checked twice a second as the page does. */
+/** A batch on a clock of its own, moved along and checked twice a second as the page does. */
 function startBatch() {
   const monitor = createSlowTransferMonitor();
   let now = 5000;
@@ -37,20 +37,30 @@ function startBatch() {
     return monitor.check(now, { drive: progressOf("drive"), network: progressOf("network") });
   }
 
+  function addBytes(side: TransferSide, bytes: number, fileSize = LARGE_FILE): void {
+    monitor.addBytes(now, side, bytes, fileSize);
+  }
+
   return {
-    monitor,
     skip: (seconds: number) => (now += seconds * 1000),
     check,
+    addBytes,
+    reset: () => monitor.reset(),
     /** Moves both sides along for `seconds` and returns what the monitor said at every check. */
-    run(seconds: number, sides: Partial<Record<TransferSide, Moving>>, stepSec = 0.5): (SlowTransfer | null)[] {
+    run(
+      seconds: number,
+      sides: Partial<Record<TransferSide, Moving>>,
+      stepSec = 0.5,
+      checkEverySec = stepSec,
+    ): (SlowTransfer | null)[] {
       const seen = [check(sides)];
-      for (let t = 0; t < seconds; t += stepSec) {
+      for (let t = stepSec; t < seconds + stepSec; t += stepSec) {
         now += stepSec * 1000;
         for (const side of ["drive", "network"] as const) {
           const moving = sides[side];
-          if (moving) monitor.addBytes(side, moving.bytesPerSec * stepSec, moving.fileSize ?? LARGE_FILE);
+          if (moving) addBytes(side, moving.bytesPerSec * stepSec, moving.fileSize);
         }
-        seen.push(check(sides));
+        if (t % checkEverySec === 0) seen.push(check(sides));
       }
       return seen;
     },
@@ -110,6 +120,13 @@ describe("createSlowTransferMonitor", () => {
     expect(startBatch().run(120, { network: justLarge }).at(-1)).not.toBeNull();
   });
 
+  it("goes away once small files set the pace", () => {
+    const batch = startBatch();
+    batch.run(61, { network: { bytesPerSec: 10 * MB } });
+    expect(batch.run(30, { network: { bytesPerSec: 9 * MB, fileSize: SMALL_FILE } }).at(-1)).not.toBeNull();
+    expect(batch.run(20, { network: { bytesPerSec: 9 * MB, fileSize: SMALL_FILE } }).at(-1)).toBeNull();
+  });
+
   it.each([
     [2, null],
     [3, "network"],
@@ -117,7 +134,7 @@ describe("createSlowTransferMonitor", () => {
     const batch = startBatch();
     const sides = { network: { bytesPerSec: largeMBps * MB } };
     for (let t = 0; t < 61; t++) {
-      batch.monitor.addBytes("network", (6 - largeMBps) * MB, SMALL_FILE);
+      batch.addBytes("network", (6 - largeMBps) * MB, SMALL_FILE);
       batch.run(1, sides, 1);
     }
     expect(batch.check(sides)?.side ?? null).toBe(side);
@@ -129,12 +146,12 @@ describe("createSlowTransferMonitor", () => {
     expect(dip.run(20, { network: { bytesPerSec: 4 * MB } }).every((slow) => slow === null)).toBe(true);
     expect(dip.run(45, { network: { bytesPerSec: 4 * MB } }).at(-1)).toMatchObject({ side: "network" });
 
-    // A file the archive already has is credited all at once, which can only raise the average.
+    // A file scanned before is credited all at once, which can only raise the average.
     const burst = startBatch();
-    burst.monitor.addBytes("network", 1, LARGE_FILE);
-    burst.check({ network: { bytesPerSec: 0 } });
-    burst.monitor.addBytes("network", 50 * GB, LARGE_FILE);
-    expect(burst.run(59, { network: { bytesPerSec: 4 * MB } }).at(-1)).toBeNull();
+    burst.addBytes("drive", 1);
+    burst.check({ drive: { bytesPerSec: 0 } });
+    burst.addBytes("drive", 50 * GB);
+    expect(burst.run(59, { drive: { bytesPerSec: 4 * MB } }).at(-1)).toBeNull();
   });
 
   it("stays until the speed is well past the limit, then needs a slow window again", () => {
@@ -162,13 +179,33 @@ describe("createSlowTransferMonitor", () => {
 
     const slow = startBatch();
     slow.run(61, { network: { bytesPerSec: 4 * MB } });
-    expect(slow.run(180, { network: { bytesPerSec: 0 } }).at(-1)).toMatchObject({ side: "network" });
+    const seen = [30, 50, 180].flatMap((seconds) => [
+      ...slow.run(seconds, { network: { bytesPerSec: 0 } }),
+      ...slow.run(20, { network: { bytesPerSec: 4 * MB } }),
+    ]);
+    expect(new Set(seen.map((said) => said?.bytesPerSec))).toEqual(new Set([4 * MB]));
+  });
+
+  it.each([31, 50, 90])("says nothing about a fast upload that sends nothing for %i seconds", (seconds) => {
+    const batch = startBatch();
+    const seen = [
+      ...batch.run(61, { network: { bytesPerSec: 25 * MB } }),
+      ...batch.run(seconds, { network: { bytesPerSec: 0 } }),
+      ...batch.run(61, { network: { bytesPerSec: 25 * MB } }),
+    ];
+    expect(seen.every((slow) => slow === null)).toBe(true);
+  });
+
+  it("hears a drive so slow that its workers are silent for half a minute between their chunks", () => {
+    // Eight chunks of 16 MB at a time.
+    const drive = { bytesPerSec: 4 * MB };
+    expect(startBatch().run(128, { drive }, 32).at(-1)).toMatchObject({ side: "drive", bytesPerSec: 4 * MB });
   });
 
   it("takes back the bytes of a part that starts over", () => {
     const batch = startBatch();
     batch.run(61, { network: { bytesPerSec: 4 * MB } });
-    batch.monitor.addBytes("network", -10 * GB, LARGE_FILE);
+    batch.addBytes("network", -10 * GB);
     expect(batch.run(30, { network: { bytesPerSec: 4 * MB } }).at(-1)).toMatchObject({ bytesPerSec: 4 * MB });
   });
 
@@ -187,14 +224,18 @@ describe("createSlowTransferMonitor", () => {
     expect(slow.run(600, { network: { bytesPerSec: 0, status: "waiting" } }).at(-1)).not.toBeNull();
   });
 
-  it("copes with a hidden tab's rare checks, and starts over after the computer slept", () => {
-    const hidden = startBatch();
-    expect(hidden.run(180, { network: { bytesPerSec: 4 * MB } }, 60).at(-1)).toMatchObject({ bytesPerSec: 4 * MB });
+  it("copes with a hidden tab, which may check only once a minute", () => {
+    const seen = startBatch().run(180, { network: { bytesPerSec: 4 * MB } }, 0.5, 60);
+    expect(seen).toHaveLength(4);
+    expect(seen.at(-1)).toMatchObject({ bytesPerSec: 4 * MB });
+  });
 
-    const slept = startBatch();
-    slept.run(61, { network: { bytesPerSec: 100 * MB } });
-    slept.skip(8 * 3600);
-    expect(slept.run(61, { network: { bytesPerSec: 100 * MB } }).every((slow) => slow === null)).toBe(true);
+  it.each([90, 8 * 3600])("does not count %i seconds in which the computer slept", (seconds) => {
+    const both = { drive: { bytesPerSec: 100 * MB }, network: { bytesPerSec: 100 * MB } };
+    const batch = startBatch();
+    batch.run(61, both);
+    batch.skip(seconds);
+    expect(batch.run(61, both).every((slow) => slow === null)).toBe(true);
   });
 
   it.each([
@@ -212,7 +253,7 @@ describe("createSlowTransferMonitor", () => {
     const batch = startBatch();
     const both = { drive: { bytesPerSec: 10 * MB }, network: { bytesPerSec: 4 * MB } };
     batch.run(61, both);
-    batch.monitor.reset();
+    batch.reset();
     expect(batch.run(59, both).at(-1)).toBeNull();
   });
 
