@@ -10,6 +10,7 @@ import {
   renderVersion,
 } from "@brain-bbqs/ui";
 import {
+  configProblems,
   containsHumanSubjects,
   fetchArchiveUser,
   fetchDraftMetadata,
@@ -1379,8 +1380,9 @@ async function startUpload(): Promise<void> {
   // touches the network. Also skip a batch that got Reset out from under this still-running
   // upload: resetUploader() clears fileStats (among everything else this function reads), so an
   // empty files array here means there's nothing real left to report, not a batch of zero files.
+  // And skip a batch uploadFile blocked, for being signed out say: the archive would refuse the report too.
   const files = Array.from(fileStats.values());
-  if (!mockMode && files.length > 0) {
+  if (!mockMode && files.length > 0 && !configProblems(cfg).length) {
     const report: TransferReport = {
       schemaVersion: TRANSFER_REPORT_SCHEMA_VERSION,
       dandisetId: cfg.dandisetId,
