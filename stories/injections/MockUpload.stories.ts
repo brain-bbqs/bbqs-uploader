@@ -100,7 +100,7 @@ function slowTransfer(): UploadState {
   return {
     entries: localFolderFixture().slice(2, 8),
     rate: `${humanSize(slow.bytesPerSec)}/s`,
-    eta: "> 12 hours",
+    eta: "~8 hours 8 minutes",
     hint: `
       <div class="slow-transfer-hint">
         <span>${slowTransferMessage(slow)}</span>
