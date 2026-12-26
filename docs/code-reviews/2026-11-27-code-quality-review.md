@@ -155,29 +155,32 @@ None: this is the first review kept at this location.
 
 ### Dead code
 
-#### DC-1: `countDescendants` has no caller outside its own tests <a id="dc-1"></a>
+#### DC-1: `countDescendants` has no caller outside its own tests (`APPLIED`) <a id="dc-1"></a>
 
 - **Location**: `src/lib/fileTree.ts:38-45`; `tests/unit/fileTree.test.ts:2`, `:32-49`.
 - **Issue**: `git grep countDescendants` finds the definition, its recursion and its test, and nothing else. INFERRED: it served the item count that folder rows once showed ("9 items · 47 MB", `CHANGELOG.md:449`); rows now show sizes only (`src/ui/fileTree.ts:60`).
 - **Proposed change**: delete the function, its `describe` block and the import name.
 - **Confidence it's safe**: **High**. Tried: typecheck and lint clean, 344 tests pass (the two removed are its own).
 - **Verification**: `git grep -n countDescendants` is empty; `npm run typecheck && npm test`.
+- **Applied** as proposed.
 
-#### DC-2: Two `signal` parameters that no caller passes <a id="dc-2"></a>
+#### DC-2: Two `signal` parameters that no caller passes (`PARTLY APPLIED`) <a id="dc-2"></a>
 
 - **Location**: `src/lib/remote-listing.ts:23` and the guard at `:29`; `src/lib/transfer-report.ts:63` and `:77`. Callers: `src/main.ts:1131`, `:1222`, `:1400`.
 - **Issue**: the guard at `remote-listing.ts:29` can never fire in the app, and the `signal` forwarded at `transfer-report.ts:77` is always undefined. Late results are dropped by `remoteCheckSeq` instead (`src/main.ts:1112`, `:1132`, `:1201`, `:1223`). Only two tests pass a signal (`tests/unit/remote-listing.test.ts:92-102`, `tests/unit/transfer-report.test.ts:84-88`).
 - **Proposed change**: remove both parameters and those two tests. The alternative is to wire an `AbortController` from `main.ts`, so that Reset and a dataset switch really cancel the listing. That changes behavior and is a maintainer's choice; it could only stop between pages, since `apiFetch` takes no signal (`node_modules/@brain-bbqs/ember-client/dist/api.d.ts`).
 - **Confidence it's safe**: **High**. Tried: with the parameters removed exactly those two tests fail; with them deleted, 344 tests pass.
 - **Verification**: `npm run typecheck && npm test`.
+- **Partly applied**: `listRemoteFiles` lost its parameter, its guard and the test. `uploadTransferReport` keeps its own for now, because the open pull request [#120](https://github.com/brain-bbqs/bbqs-uploader/pull/120) rewrites that signature; it and its test can go once #120 is merged or closed.
 
-#### DC-3: Two asset files nothing references <a id="dc-3"></a>
+#### DC-3: Two asset files nothing references (`APPLIED`) <a id="dc-3"></a>
 
 - **Location**: `src/assets/favicon.ico` (5,646 bytes, byte-identical to `public/favicon.ico`, the one `index.html:7` uses); `src/assets/bbqs-uploader-logo.png` (301,837 bytes; the page and the README use the `.svg`, `index.html:31`, `README.md:2`).
 - **Issue**: no import, `url()`, glob, Storybook static directory, workflow or document names either file.
 - **Proposed change**: delete both.
 - **Confidence it's safe**: **High**. Tried: `vite build` with and without the two files writes the same ten files with identical SHA-256 sums. Could NOT determine whether anything outside the repository links to the raw files.
 - **Verification**: `npm run build && ls dist dist/assets`, before and after.
+- **Applied** as proposed. The build writes the same files without them.
 
 #### DC-4: Codecov settings that match nothing <a id="dc-4"></a>
 
@@ -292,7 +295,7 @@ None: this is the first review kept at this location.
 - **Confidence it's safe**: **High** for the three renames inside `src/main.ts` and `elements.ts`, which `tsc` checks. Medium for the file renames, which also change `vi.mock` paths and story imports.
 - **Verification**: `npm run typecheck && npm run lint && npm test && npm run test:integration`.
 
-#### CL-4: Comments that no longer match the code <a id="cl-4"></a>
+#### CL-4: Comments that no longer match the code (`APPLIED`) <a id="cl-4"></a>
 
 - **Location** (each OBSERVED against the code):
   - `src/main.ts:203-208` says `startHashing` "runs inline inside addFiles()'s per-entry loop". Its only call is in `startUpload` (`:1313`).
@@ -308,8 +311,9 @@ None: this is the first review kept at this location.
 - **Proposed change**: reword or move each. No code changes.
 - **Confidence it's safe**: **High** (comments only).
 - **Verification**: `npm run format:check && npm run lint`.
+- **Applied** to all nine. The comment above `readTestFreezeScanOverride` keeps the rest of its text, and the one on the browse filter moved above the statement it describes.
 
-#### CL-5: Two small idioms <a id="cl-5"></a>
+#### CL-5: Two small idioms (`APPLIED`) <a id="cl-5"></a>
 
 - **Location and proposed change**:
   - `src/lib/s3-upload.ts:54` and `src/workers/etag.worker.ts:40` spell out `e instanceof Error ? e.message : String(e)`. `@brain-bbqs/utils` exports exactly that as `errorMessage` (`node_modules/@brain-bbqs/utils/dist/format.js:86-88`). Import it.
@@ -317,6 +321,7 @@ None: this is the first review kept at this location.
 - **Issue**: a shared helper written out twice, and one expression evaluated twice.
 - **Confidence it's safe**: **High**. Tried for `errorMessage`: 346 tests pass and the build succeeds (the worker chunk grows by 28 bytes).
 - **Verification**: `npm run typecheck && npm test && npm run build`.
+- **Applied** as proposed.
 
 ## Needs verification
 

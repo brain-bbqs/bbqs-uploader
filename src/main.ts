@@ -178,7 +178,7 @@ function registerHashJob(
 }
 
 // Debug-only escape hatch that pins every scan at its just-started state: "?test&freeze_scan"
-// hands each dropped file a hash job that never settles (it still rejects on "Cancel all"), so
+// hands each file of a batch a hash job that never settles (it still rejects on "Cancel all"), so
 // the "Scanning" badge, Cancel button, and 0% summary figures hold still indefinitely. The
 // Chromatic file-queued snapshot relies on this: a real scan of a tiny file finishes in
 // milliseconds, racing the end-of-test capture between the mid-scan and scan-finished states —
@@ -205,11 +205,11 @@ function startHashing(file: File, row: FileRow, relativePath: string): HashJob {
   if (freezeScan) return startFrozenHashing(file, row);
   if (mockMode) return startMockHashing(file, row);
   // planParts() throws synchronously for files it can't plan (e.g. empty files, which DANDI
-  // rejects). Since startHashing runs inline inside addFiles()'s per-entry loop, an uncaught
-  // throw here would abort that loop partway through a drop, leaving the rest of the batch
-  // (and the reveal pass after the loop) never queued. Routing it through registerHashJob
-  // instead turns it into an ordinary rejected hash promise, so it surfaces later as a normal
-  // "Error" row when uploadFile awaits it, the same as any other hash failure.
+  // rejects). Since startHashing runs inside startUpload()'s loop over the batch, an uncaught
+  // throw here would end that loop with the batch already taken out of the selection, and none
+  // of its files would be uploaded. Routing it through registerHashJob instead turns it into an
+  // ordinary rejected hash promise, so it surfaces later as a normal "Error" row when uploadFile
+  // awaits it, the same as any other hash failure.
   let parts: FilePart[];
   try {
     parts = planParts(file.size);
@@ -281,8 +281,8 @@ async function mockUploadFile(
   }
 }
 
-// Cumulative progress tracker covering every file added this session (across all "Upload"
-// clicks), so the summary stays meaningful even after multiple rounds of dropping + uploading.
+// Cumulative progress tracker covering every file handed to an upload batch this session (across
+// all "Upload" clicks), so the summary stays meaningful when a folder is uploaded in several batches.
 let totalBytes = 0;
 let hashDoneBytes = 0;
 let uploadDoneBytes = 0;
@@ -311,7 +311,7 @@ const RATE_SAMPLE_MIN_SEC = 0.25;
 // checksum-cache hits complete whole files instantly at the start of a scan, and those bursts
 // make the early estimate wildly optimistic (seconds shown for work that takes minutes). The
 // clock starts at the phase's own first byte of progress, not when the summary appears, so the
-// upload phase idling before "Upload" is clicked doesn't burn its warm-up on inactivity.
+// upload phase waiting for the first scan to finish doesn't burn its warm-up on inactivity.
 const ETA_WARMUP_SEC = 30;
 
 interface RateTracker {
@@ -413,7 +413,8 @@ function renderPhaseBar(
   // left active, freeze right there instead of letting the rate tracker keep resampling an
   // unmoving byte count, which decays the smoothed rate toward 0 and sends the ETA toward
   // infinity. `stopped` only fires once real progress had actually started, so a phase that
-  // simply hasn't begun yet (upload before "Upload" is clicked) still reads as "—", not frozen.
+  // simply hasn't begun yet (uploading, while the first files are still being scanned) still reads
+  // as "—", not frozen.
   const stopped = !finished && !phaseActive && tracker.firstProgressTime !== null;
   let rate: number;
   if (finished || stopped) {
@@ -825,8 +826,7 @@ function readTestDatasetOverride(): IncomingDandiset[] | null {
   }));
 }
 
-// Populates the "Incoming dataset" dropdown from the signed-in user's owned dandisets, since
-// there's no longer a free-text Dandiset ID field to type into.
+// Populates the Dataset card's dropdown from the signed-in user's owned dandisets.
 async function refreshDandisetOptions(): Promise<void> {
   if (forceSignedOut) {
     setDandisetPlaceholder("Please sign in to see your incoming datasets.");
@@ -964,8 +964,8 @@ function refreshSelectionUI(): void {
 
 // The ignore entry box only affects files still waiting to be uploaded, so once a batch has
 // finished consuming every staged file there's nothing left it could exclude; leaving it
-// interactive then just invites a user to type a pattern that visibly does nothing. Disabled
-// while a batch is still running too, for the same reason its own files are already consumed.
+// interactive then just invites a user to type a pattern that visibly does nothing. While a
+// batch is still running it stays usable.
 function updateIgnoreBoxDisabled(): void {
   const files = selection.files();
   const disabled = files.length > 0 && !uploadBatchActive && files.every((f) => f.consumed);
@@ -1165,6 +1165,9 @@ async function renderRemoteBrowse(listing: Map<string, number>): Promise<void> {
   remoteBrowseActive = true;
   els.fileList.classList.add("browse");
   els.destRoot.classList.add("browse");
+  // The .transfer/ and clip-extractor/ folders hold machinery (this app's machine-written
+  // transfer reports, see transfer-report.ts, and the clip-extractor tool's outputs) rather
+  // than dataset content, so the browse hides them.
   const entries: { file: File; relativePath: string }[] = Array.from(listing, ([fullPath, size]) => {
     const rel = fullPath.startsWith("sourcedata/raw/") ? fullPath.slice("sourcedata/raw/".length) : fullPath;
     const segments = rel.split("/").filter(Boolean);
@@ -1174,9 +1177,6 @@ async function renderRemoteBrowse(listing: Map<string, number>): Promise<void> {
     const file = new File([], name);
     Object.defineProperty(file, "size", { value: size, configurable: true });
     return { file, relativePath: segments.join("/") };
-    // The .transfer/ and clip-extractor/ folders hold machinery (this app's machine-written
-    // transfer reports, see transfer-report.ts, and the clip-extractor tool's outputs) rather
-    // than dataset content, so the browse hides them.
   }).filter((e) => !isHiddenBrowseDir(e.relativePath));
   addedFiles = entries.length;
   updateExpandDepthRange();

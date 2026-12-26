@@ -20,13 +20,12 @@ interface ListedAsset {
  * prefix filter on the assets endpoint. Throws on network/API failure — callers surface that as a
  * "couldn't check" state rather than mistaking it for an empty dataset.
  */
-export async function listRemoteFiles(cfg: ArchiveConfig, signal?: AbortSignal): Promise<Map<string, number>> {
+export async function listRemoteFiles(cfg: ArchiveConfig): Promise<Map<string, number>> {
   const listing = new Map<string, number>();
   let url: string | null =
     `/dandisets/${cfg.dandisetId}/versions/draft/assets/` +
     `?path=${encodeURIComponent(REMOTE_PREFIX)}&metadata=false&order=path&page_size=${LISTING_PAGE_SIZE}`;
   for (let pages = 0; url && pages < LISTING_MAX_PAGES; pages++) {
-    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
     const page: { results?: ListedAsset[]; next?: string | null } = (await apiFetch<{
       results?: ListedAsset[];
       next?: string | null;
