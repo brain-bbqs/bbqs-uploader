@@ -18,7 +18,7 @@
     "sessionStartedAt": {
       "type": "string",
       "format": "date-time",
-      "description": "ISO 8601 timestamp of the first file dropped this session, across every \"Upload\" click so far."
+      "description": "ISO 8601 timestamp of the first \"Upload\" click of this session. A session lasts until the page is reloaded or reset, and can hold several batches."
     },
     "updatedAt": {
       "type": "string",

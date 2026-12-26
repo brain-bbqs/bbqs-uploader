@@ -3,7 +3,7 @@ import type { UploadOutcome } from "../ui/processFile";
 import { planParts, hashPart } from "./etag";
 import { uploadBlob, findExistingAsset, createOrReplaceAsset } from "./upload-pipeline";
 
-// The shape below must stay in sync with src/schemas/transfer-report.v1.schema.json, kept
+// The shape below must stay in sync with public/schemas/transfer-report.v1.schema.json, kept
 // alongside as an external, language-agnostic contract for anything reading these files back out
 // of sourcedata/raw/.transfer/ (this TS interface has no runtime presence in the uploaded JSON).
 
