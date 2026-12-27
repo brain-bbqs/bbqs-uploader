@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.21
+## 1.3.22
 
 #### 🚀 Enhancement
 
@@ -11,6 +11,13 @@
 
 - Fixed a sign-out being undone when the sign-in was being renewed at that moment ([#120](https://github.com/brain-bbqs/bbqs-uploader/pull/120))
 - Stopped counting the uploader's own reports among the files "Already on EMBER" ([#120](https://github.com/brain-bbqs/bbqs-uploader/pull/120))
+
+## 1.3.21
+
+#### 🚀 Enhancement
+
+- Added a hint below the progress bars when a long upload runs slowly, which says whether the connection or the drive is slow where it can tell, and opens the tips for faster uploads ([#121](https://github.com/brain-bbqs/bbqs-uploader/pull/121))
+- Moved the transfer speed recommendations from the top of the page into a window that opens from a "Tips for faster uploads" link ([#121](https://github.com/brain-bbqs/bbqs-uploader/pull/121))
 
 ## 1.3.20
 

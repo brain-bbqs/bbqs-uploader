@@ -7,7 +7,7 @@
 // so every animation-frame transition lands deterministically instead of racing the wall clock.
 import "fake-indexeddb/auto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { bootMain, el } from "./helpers/mainHarness";
+import { bootMain, el, flushMicrotasks, useFakeClock } from "./helpers/mainHarness";
 
 // Both pinned 10 MB files animate for 600 + log2(10)*200 ≈ 1264ms per phase (see mockUpload.ts).
 const PHASE_MS = 600 + Math.log2(10) * 200;
@@ -30,11 +30,6 @@ function dispatchBeforeUnload(): boolean {
   const event = new Event("beforeunload", { cancelable: true });
   window.dispatchEvent(event);
   return event.defaultPrevented;
-}
-
-// Lets the promise chains between animation frames settle (fake timers never block microtasks).
-async function flushMicrotasks(turns = 25): Promise<void> {
-  for (let i = 0; i < turns; i++) await Promise.resolve();
 }
 
 beforeAll(async () => {
@@ -66,17 +61,7 @@ describe("?test&mock_upload=2 pipeline", () => {
   });
 
   it("Upload starts the scan phase: badges, summary, Cancel all, consumed checkboxes", async () => {
-    vi.useFakeTimers({
-      toFake: [
-        "setTimeout",
-        "clearTimeout",
-        "setInterval",
-        "clearInterval",
-        "requestAnimationFrame",
-        "cancelAnimationFrame",
-        "performance",
-      ],
-    });
+    useFakeClock();
     el("upload-all-btn").click();
     await flushMicrotasks();
     expect(visibleBadgeTexts()).toEqual(["Scanning", "Scanning"]);
