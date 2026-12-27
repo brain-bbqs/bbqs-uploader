@@ -409,7 +409,7 @@ describe("slowTransferMessage", () => {
       "Your upload is running at about 4.0 MB/s. The drive or the connection could be the cause.",
     );
     expect(slowTransferMessage({ side: "drive", bytesPerSec: 30 * 1024 * 1024, driveRuledOut: false })).toBe(
-      "Your files are being read at about 30 MB/s. A faster drive, or a faster connection to it (USB 3.0, USB-C, Thunderbolt or wired network), may help.",
+      "Your files are being read at about 30 MB/s. A faster drive, or a faster connection to it (USB 3.0 or faster, Thunderbolt or wired network), may help.",
     );
   });
 });

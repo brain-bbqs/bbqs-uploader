@@ -322,7 +322,7 @@ export function createSlowTransferMonitor(): SlowTransferMonitor {
 export function slowTransferMessage({ side, bytesPerSec, driveRuledOut }: SlowTransfer): string {
   const speed = `${humanSize(bytesPerSec)}/s`;
   if (side === "drive") {
-    return `Your files are being read at about ${speed}. A faster drive, or a faster connection to it (USB 3.0, USB-C, Thunderbolt or wired network), may help.`;
+    return `Your files are being read at about ${speed}. A faster drive, or a faster connection to it (USB 3.0 or faster, Thunderbolt or wired network), may help.`;
   }
   return driveRuledOut
     ? `Your upload is running at about ${speed}, much slower than your drive can read. A wired or faster internet connection may help.`
