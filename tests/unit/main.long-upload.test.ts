@@ -160,7 +160,7 @@ it("goes by the scan alone while that runs, not by the speed of the small files 
   await reset();
 });
 
-it("goes by the speed of the large files in a batch that is mostly those", async () => {
+it("goes by the speed of the large files while mostly those are left", async () => {
   await startUploading(90 * MB, FILE_SIZE);
   await finishScan(0);
   await finishScan(1);
@@ -180,6 +180,34 @@ it("goes by the speed of the large files in a batch that is mostly those", async
   await flushMicrotasks();
   await runAt(MB, 10, 65 * MB, uploaded);
   expect(note()).toBe(`About 2 hours left. ${KEEP_AWAKE}`);
+  await reset();
+});
+
+it("goes by the speed of the small files once mostly those are left", async () => {
+  await startUploading(FILE_SIZE, ...Array<number>(100).fill(90 * MB));
+  for (const scan of scans) scan.resolve("etag");
+  await flushMicrotasks();
+  await runAt(20 * MB, 65, 0, uploaded);
+  expect(note()).toBe(`About 14 hours left. ${KEEP_AWAKE}`);
+  uploaded(FILE_SIZE);
+  uploads[0].finish("done");
+  await flushMicrotasks();
+  // At the speed of the large file, they would take minutes.
+  for (let i = 1; i <= 20; i++) {
+    await runAt(MB, 90, 0, uploads[i].onProgress);
+    uploads[i].finish("done");
+    await flushMicrotasks();
+  }
+  expect(note()).toBe(`About 2 hours left. ${KEEP_AWAKE}`);
+  await reset();
+});
+
+it("goes by the speed of all files with one large file among many small ones", async () => {
+  await startUploading(90 * MB, 200 * MB, ...Array<number>(100).fill(90 * MB));
+  for (const scan of scans) scan.resolve("etag");
+  await flushMicrotasks();
+  await runAt(MB, 65, 0, uploaded);
+  expect(note()).toBe(`About 3 hours left. ${KEEP_AWAKE}`);
   await reset();
 });
 

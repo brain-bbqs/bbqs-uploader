@@ -28,9 +28,12 @@ export const SLOW_TRANSFER = {
    *  So files of at least `largeFileBytes` have to make up this share of the bytes that moved. */
   largeFileBytes: 100_000_000,
   largeFileShare: 0.5,
-  /** For the time left, what moved this long ago counts about a third of what moves now. A dip of a
-   *  minute then hardly shows, and a lasting change of speed counts in full after half an hour. */
-  fadeMs: 10 * 60_000,
+  /** For the time left of the upload, what moved this long ago counts about a third of what moves
+   *  now. A dip of a minute then hardly shows, and a lasting change of speed counts almost in full
+   *  after an hour. Nothing fades for the scan: the upload slows it down for a while at a time, and
+   *  its time left is stated as a minimum. */
+  networkFadeMs: 10 * 60_000,
+  driveFadeMs: Infinity,
   /** Hysteresis, so that the hint does not flicker around a limit: once shown, it stays until the
    *  speed is this many times the limit, or the share of large files this many times smaller than
    *  asked for, and moves to the other side only when that one takes this many times as long. The
@@ -71,8 +74,8 @@ export interface SlowTransferMonitor {
   /** The slow transfer to tell the user about at `now`, if any. */
   check(now: number, progress: Record<TransferSide, PhaseProgress>): SlowTransfer | null;
   /** The estimated seconds until the phase is done, as of the last check, slow or not. Null when the
-   *  phase is over, or did not run for long enough to tell. With `largeFilesOnly`, for a batch that is
-   *  mostly large files, only their speed counts: small ones take their time for the requests. */
+   *  phase is over, or did not run for long enough to tell. With `largeFilesOnly`, when mostly
+   *  large files are left, only their speed counts: small ones take their time for the requests. */
   secondsLeft(side: TransferSide, largeFilesOnly: boolean): number | null;
   reset(): void;
 }
@@ -91,8 +94,8 @@ interface SlowPhase {
   secondsLeft: number;
 }
 
-/** The recent speed of a phase, for the time it has left; see `fadeMs`. */
-function createRecentSpeed(maxSilenceMs: number) {
+/** The recent speed of a phase, for the time it has left; see `networkFadeMs`. */
+function createRecentSpeed(maxSilenceMs: number, fadeMs: number) {
   let bytes = 0;
   let ms = 0;
   let measuredMs = 0;
@@ -106,7 +109,7 @@ function createRecentSpeed(maxSilenceMs: number) {
       const silence = silentSince === null ? 0 : now - silentSince;
       silentSince = now;
       if (silence > maxSilenceMs) return;
-      const kept = Math.exp(-silence / SLOW_TRANSFER.fadeMs);
+      const kept = Math.exp(-silence / fadeMs);
       bytes = bytes * kept + sent;
       ms = ms * kept + silence;
       measuredMs += silence;
@@ -117,7 +120,7 @@ function createRecentSpeed(maxSilenceMs: number) {
   };
 }
 
-function createPhaseMonitor(side: TransferSide, limitBytesPerSec: number, maxSilenceMs: number) {
+function createPhaseMonitor(side: TransferSide, limitBytesPerSec: number, maxSilenceMs: number, fadeMs: number) {
   let bytes = 0;
   let largeFileBytes = 0;
   // Moves on when bytes arrive, by the silence before them, so that neither waiting for a file nor a
@@ -127,8 +130,8 @@ function createPhaseMonitor(side: TransferSide, limitBytesPerSec: number, maxSil
   let samples: Sample[] = [];
   let slow: SlowPhase | null = null;
   let left: number | null = null;
-  let recent = createRecentSpeed(maxSilenceMs);
-  let recentOfLargeFiles = createRecentSpeed(maxSilenceMs);
+  let recent = createRecentSpeed(maxSilenceMs, fadeMs);
+  let recentOfLargeFiles = createRecentSpeed(maxSilenceMs, fadeMs);
   // The time on `clock` up to which the phase had to share the drive with the other one.
   let sharedUntil = 0;
   // All that moved and how long it took, kept after the phase is over. Without what came after a
@@ -192,8 +195,8 @@ function createPhaseMonitor(side: TransferSide, limitBytesPerSec: number, maxSil
       startOver();
       totalBytes = 0;
       totalMs = 0;
-      recent = createRecentSpeed(maxSilenceMs);
-      recentOfLargeFiles = createRecentSpeed(maxSilenceMs);
+      recent = createRecentSpeed(maxSilenceMs, fadeMs);
+      recentOfLargeFiles = createRecentSpeed(maxSilenceMs, fadeMs);
     },
     shareDrive(): void {
       sharedUntil = clock;
@@ -247,8 +250,18 @@ function createPhaseMonitor(side: TransferSide, limitBytesPerSec: number, maxSil
  *  better equipment would save the user real time. */
 export function createSlowTransferMonitor(): SlowTransferMonitor {
   const phases = {
-    drive: createPhaseMonitor("drive", SLOW_TRANSFER.driveBytesPerSec, SLOW_TRANSFER.driveMaxSilenceMs),
-    network: createPhaseMonitor("network", SLOW_TRANSFER.networkBytesPerSec, SLOW_TRANSFER.networkMaxSilenceMs),
+    drive: createPhaseMonitor(
+      "drive",
+      SLOW_TRANSFER.driveBytesPerSec,
+      SLOW_TRANSFER.driveMaxSilenceMs,
+      SLOW_TRANSFER.driveFadeMs,
+    ),
+    network: createPhaseMonitor(
+      "network",
+      SLOW_TRANSFER.networkBytesPerSec,
+      SLOW_TRANSFER.networkMaxSilenceMs,
+      SLOW_TRANSFER.networkFadeMs,
+    ),
   };
   let shown: SlowTransfer | null = null;
   let wasScanning = false;

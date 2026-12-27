@@ -342,9 +342,9 @@ let uploadDoneBytes = 0;
 // freeze where a cancel landed, but it is no longer work that is left.
 let hashBytesGivenUp = 0;
 let uploadBytesGivenUp = 0;
-// The size of the batches that run now, and what files of at least `largeFileBytes` add to it.
-let batchBytes = 0;
-let batchLargeFileBytes = 0;
+// The size of the files that are not done with yet, and of the large ones among them.
+let pendingBytes = 0;
+let pendingLargeFileBytes = 0;
 let hashedFiles = 0;
 let totalFiles = 0;
 const counts: Record<UploadOutcome, number> = { done: 0, replaced: 0, error: 0, cancelled: 0, blocked: 0 };
@@ -582,6 +582,11 @@ function hasPartsToSend(file: File): boolean {
   return sent !== undefined && sent < Math.round(file.size * 0.999);
 }
 
+function addPendingBytes(file: File, bytes: number): void {
+  pendingBytes += bytes;
+  if (file.size >= SLOW_TRANSFER.largeFileBytes) pendingLargeFileBytes += bytes;
+}
+
 function currentTimeLeft(): TimeLeft | null {
   if (mockMode && longUploadPreview) {
     const uploading = uploadingFiles.size > 0;
@@ -589,7 +594,7 @@ function currentTimeLeft(): TimeLeft | null {
   }
   const { drive, network } = phaseProgress();
   if (network.status === "over" || network.bytesLeft <= 0) return null;
-  const mostlyLargeFiles = batchLargeFileBytes >= batchBytes * SLOW_TRANSFER.largeFileShare;
+  const mostlyLargeFiles = pendingLargeFileBytes >= pendingBytes * SLOW_TRANSFER.largeFileShare;
   const secondsLeft = (side: TransferSide) => slowTransfer.secondsLeft(side, mostlyLargeFiles);
   return batchTimeLeft(drive.status !== "over", secondsLeft("drive"), secondsLeft("network"));
 }
@@ -1439,7 +1444,6 @@ async function startUpload(): Promise<void> {
   // Captured while it is known to be set: only a Reset clears it, and a batch that was Reset sends
   // no report.
   const batchSessionStartedAt = sessionStartedAt;
-  if (!uploadBatchActive) batchBytes = batchLargeFileBytes = 0;
   const batch: { file: File; row: FileRow; path: string }[] = [];
   for (const f of selectedBatch) {
     const row = rowByFile.get(f.file);
@@ -1455,8 +1459,7 @@ async function startUpload(): Promise<void> {
     });
     totalFiles++;
     totalBytes += f.file.size;
-    batchBytes += f.file.size;
-    if (f.file.size >= SLOW_TRANSFER.largeFileBytes) batchLargeFileBytes += f.file.size;
+    addPendingBytes(f.file, f.file.size);
     // Hashing for the whole batch starts here, up front: the hash pool bounds concurrency
     // itself, and the per-file upload queue below awaits each file's own job.
     startHashing(f.file, row, f.relativePath);
@@ -1497,6 +1500,7 @@ async function startUpload(): Promise<void> {
       uploadingFiles.delete(file);
     }
     if (seq !== resetSeq) return;
+    addPendingBytes(file, -file.size);
     counts[outcome]++;
     const stats = fileStats.get(file);
     if (stats) {
@@ -1596,6 +1600,8 @@ function resetUploader(): void {
   uploadDoneBytes = 0;
   hashBytesGivenUp = 0;
   uploadBytesGivenUp = 0;
+  pendingBytes = 0;
+  pendingLargeFileBytes = 0;
   hashedFiles = 0;
   counts.done = 0;
   counts.replaced = 0;

@@ -73,12 +73,15 @@ export interface LongUploadNote {
 export function createLongUploadNote(): LongUploadNote {
   let stated: { count: number; unit: number; isMinimum: boolean } | null = null;
 
-  // Restated only when it is clearly off, or it would jump back and forth between two numbers. A
-  // minimum is off as soon as less than that is left.
+  // Restated only when it is clearly off, or it would jump back and forth between two numbers, or
+  // follow every change of speed when many hours are left. A minimum is off as soon as less than
+  // that is left.
   function isStillRight({ seconds, isMinimum }: TimeLeft): boolean {
     if (!stated || stated.isMinimum !== isMinimum) return false;
     const difference = seconds / stated.unit - stated.count;
-    return isMinimum ? difference >= 0 && difference <= 1.25 : Math.abs(difference) <= 0.75;
+    return isMinimum
+      ? difference >= 0 && difference <= 1.25
+      : Math.abs(difference) <= Math.max(0.75, stated.count * 0.1);
   }
 
   /** Whether hours are left. A minimum says nothing against it once the note is shown. */

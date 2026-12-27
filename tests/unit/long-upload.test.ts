@@ -108,7 +108,12 @@ describe("createLongUploadNote", () => {
     const note = createLongUploadNote();
     const said = [14.4, 14.6, 14.4, 13.4, 14.6].map((hours) => note.update(about(hours * HOUR)));
     expect(new Set(said).size).toBe(1);
-    expect(note.update(about(13.2 * HOUR))).toMatch(/^About 13 hours left\./);
+    expect(note.update(about(12.5 * HOUR))).toMatch(/^About 13 hours left\./);
+    expect(note.update(about(5 * HOUR))).toMatch(/^About 5 hours left\./);
+    expect(note.update(about(4.2 * HOUR))).toMatch(/^About 4 hours left\./);
+    expect(note.update(about(40 * HOUR))).toMatch(/^About 40 hours left\./);
+    expect(note.update(about(36.5 * HOUR))).toMatch(/^About 40 hours left\./);
+    expect(note.update(about(35.5 * HOUR))).toMatch(/^About 36 hours left\./);
   });
 
   it("changes from a minimum to an estimate as soon as it can", () => {

@@ -467,6 +467,22 @@ describe("secondsLeft", () => {
     expect(monitor.secondsLeft("network", true)).toBeLessThan(23_000);
   });
 
+  it("averages the whole scan, which an upload next to it slows down for a while", () => {
+    const monitor = createSlowTransferMonitor();
+    const read = (from: number, to: number, bytesPerSec: number) => {
+      for (let second = from; second < to; second++) {
+        if (second > 0) monitor.addBytes(second * 1000, "drive", bytesPerSec, 1000e9);
+        monitor.check(second * 1000, {
+          drive: { status: "running", bytesLeft: 1000e9 },
+          network: { status: "waiting", bytesLeft: 1000e9 },
+        });
+      }
+    };
+    read(0, 3601, 100e6);
+    read(3601, 7201, 20e6);
+    expect(monitor.secondsLeft("drive", true)).toBeCloseTo(1000e9 / 60e6);
+  });
+
   it("can leave out small files, before the large ones and between them", () => {
     const { monitor, sendFor } = startSending();
     sendFor(30, 1e6, 1e6);
