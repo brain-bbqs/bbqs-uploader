@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  # Playwright integration tests run separately from the Quality workflow so a
+  # Playwright integration tests run separately from the Lint workflow so a
   # slow or flaky browser run never blocks the quality gates or coverage upload.
   integration:
     runs-on: ubuntu-latest

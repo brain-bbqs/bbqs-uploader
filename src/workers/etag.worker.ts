@@ -1,3 +1,4 @@
+import { errorMessage } from "@brain-bbqs/utils";
 import { hashPart } from "../lib/etag";
 import type { HashWorkerRequest, HashWorkerResponse } from "../lib/etag-worker";
 
@@ -37,6 +38,6 @@ async function handleRequest(msg: HashWorkerRequest): Promise<void> {
       ctx.postMessage({ type: "cancelled", requestId });
       return;
     }
-    ctx.postMessage({ type: "error", requestId, message: err instanceof Error ? err.message : String(err) });
+    ctx.postMessage({ type: "error", requestId, message: errorMessage(err) });
   }
 }

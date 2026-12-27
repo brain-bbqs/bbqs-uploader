@@ -1,10 +1,32 @@
 # Changelog
 
-## 1.3.18
+## 1.3.21
 
 #### 🚀 Enhancement
 
 - Added a hint below the progress bars when a long upload runs slowly, which says whether the connection or the drive is slow and links to the recommendations for a faster transfer ([#121](https://github.com/brain-bbqs/bbqs-uploader/pull/121))
+
+## 1.3.20
+
+#### 🏠 Internal
+
+- Removed unused code and image files, and corrected code comments that described earlier behavior ([#123](https://github.com/brain-bbqs/bbqs-uploader/pull/123))
+
+## 1.3.19
+
+#### 🚀 Enhancement
+
+- Published the JSON Schema of the transfer reports at the address it names, [upload.brain-bbqs.org/schemas/transfer-report.v1.schema.json](https://upload.brain-bbqs.org/schemas/transfer-report.v1.schema.json) ([#124](https://github.com/brain-bbqs/bbqs-uploader/pull/124))
+
+#### 🐛 Bug Fix
+
+- Corrected the message for an empty file, which named DANDI instead of EMBER, and the tooltip of "Clear checksum cache", since files are scanned when you click "Upload" ([#124](https://github.com/brain-bbqs/bbqs-uploader/pull/124))
+
+## 1.3.18
+
+#### 🏠 Internal
+
+- Tried Argos in place of Chromatic for the visual snapshots, now covering Firefox and WebKit too; the app behaves as before ([#125](https://github.com/brain-bbqs/bbqs-uploader/pull/125))
 
 ## 1.3.17
 
