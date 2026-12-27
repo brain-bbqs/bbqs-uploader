@@ -25,7 +25,7 @@ Drop the folder that contains them instead.`,uo=`This browser can't read dropped
 
 #### 🐛 Bug Fix
 
-- A file that was changed, moved or deleted after it was chosen, or whose drive was disconnected, now says so instead of reporting a network problem ([#PRNUM](https://github.com/brain-bbqs/bbqs-uploader/pull/PRNUM))
+- A file that was changed, moved or deleted after it was chosen, or whose drive was disconnected, now says so instead of reporting a network problem ([#129](https://github.com/brain-bbqs/bbqs-uploader/pull/129))
 
 ## 1.3.23
 
