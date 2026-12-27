@@ -1,5 +1,5 @@
 import "./style.css";
-import { bytesPerSecToMBps, friendlyEta, humanSize, runQueue } from "@brain-bbqs/utils";
+import { bytesPerSecToMBps, errorMessage, friendlyEta, humanSize, runQueue } from "@brain-bbqs/utils";
 import {
   bindAccountMenu,
   createHumanSubjectsGate,
@@ -280,6 +280,9 @@ function hasTestFlag(name: string): boolean {
   return params.has("test") && params.has(name);
 }
 const stalledUploadPreview = hasTestFlag("stalled_upload");
+// "?test&mock_upload=N&failed_files" lets the first two mock files that are sent fail, for the message
+// at the end of such a batch.
+let mockFailuresLeft = hasTestFlag("failed_files") ? 2 : 0;
 /** The phase that a preview slows down, and how fast that one runs. */
 const pacedPreview: { side: TransferSide; bytesPerSec: number } | null =
   slowTransferPreview ?? (hasTestFlag("long_upload") ? { side: "network", bytesPerSec: 15 * 1024 * 1024 } : null);
@@ -312,6 +315,10 @@ async function mockUploadFile(
       row.setStatus(`${(fraction * 100).toFixed(0)}%`);
       onUploadProgress?.(bytesDone);
     });
+    if (mockFailuresLeft > 0) {
+      mockFailuresLeft--;
+      throw new Error("This failure is made up.");
+    }
     row.setBadge("Done", "ok");
     row.setStatus("", "ok");
     row.setProgress(1, true);
@@ -325,6 +332,7 @@ async function mockUploadFile(
     }
     onUploadProgress?.(file.size);
     row.setBadge("Error", "err");
+    row.setStatus(errorMessage(e), "err");
     return "error";
   } finally {
     activeUploads.delete(abort);
@@ -562,6 +570,21 @@ function updateProgressSummary(): void {
   renderTransferHint(slow && slowTransferMessage(slow), stalled);
   const time = longUploadNote.update(currentTimeLeft());
   renderLongUploadNote(stalled ? null : time);
+  renderFailedFiles();
+}
+
+// Once nothing runs any more, as a new choice of the folder ends what still does. The archive's
+// listing then leaves out what it already has.
+function renderFailedFiles(): void {
+  const isOver = phaseProgress().network.status === "over";
+  const hidden = !isOver || counts.error + counts.blocked === 0;
+  if (els.failedFilesHint.hidden !== hidden) els.failedFilesHint.hidden = hidden;
+  if (hidden) return;
+  // Cancelled ones are missing as well, though a Cancel alone needs no message.
+  const missing = counts.error + counts.blocked + counts.cancelled;
+  const files = missing === 1 ? "1 file was" : `${missing} files were`;
+  const message = `${files} not uploaded. Choose the folder again to send only what is missing.`;
+  if (els.failedFilesText.textContent !== message) els.failedFilesText.textContent = message;
 }
 
 function isUploadStalled(): boolean {
@@ -1746,10 +1769,12 @@ els.dandisetId.addEventListener("change", () => {
   if (remoteBrowseActive) void loadRemoteBrowse();
   else void refreshRemoteListing();
 });
-els.changeFolderBtn.addEventListener("click", () => {
-  resetUploader();
-  els.folderInput.click();
-});
+for (const button of [els.changeFolderBtn, els.failedFilesBtn]) {
+  button.addEventListener("click", () => {
+    resetUploader();
+    els.folderInput.click();
+  });
+}
 els.loadRemoteBtn.addEventListener("click", () => void loadRemoteBrowse());
 els.remoteRecheckBtn.addEventListener("click", () => {
   if (selection.files().length === 0) void loadRemoteBrowse();

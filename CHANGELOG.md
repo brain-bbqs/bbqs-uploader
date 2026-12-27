@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.26
+
+#### 🚀 Enhancement
+
+- Added a message at the end of an upload in which files failed, with how many are missing and a button to choose the folder again and send only those ([#PRNUM](https://github.com/brain-bbqs/bbqs-uploader/pull/PRNUM))
+
 ## 1.3.25
 
 #### 🐛 Bug Fix
