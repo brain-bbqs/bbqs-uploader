@@ -1,14 +1,18 @@
-// Story-side assembly of the production selection UI: the real selection model
-// (src/lib/selection.ts), the real tree renderer and file rows (src/ui/fileTree.ts, fileRow.ts),
-// and the production CSS classes, wired together the same way src/main.ts does. Only the glue is
-// duplicated here — main.ts's wiring is bound to the page-level element registry and can't be
-// imported piecemeal.
-import { humanSize } from "@brain-bbqs/utils";
-import { plural } from "../src/lib/plural";
-import { createSelectionModel, type SelectionFile, type SelectionSummary } from "../src/lib/selection";
+// The page's cards around a staged folder, for stories: the markup of index.html with the selection model
+// (src/lib/selection.ts) and the functions that draw it (src/ui). Only the wiring between them is the
+// stories' own. The page has it in src/main.ts, which cannot be imported without booting the whole page.
+import { createSelectionModel, type SelectionSummary } from "../src/lib/selection";
 import { renderFileTree, type DirRowEls } from "../src/ui/fileTree";
-import { createFileRow, type FileRow } from "../src/ui/fileRow";
+import type { FileRow } from "../src/ui/fileRow";
+import { queueFileRow } from "../src/ui/processFile";
 import { renderRemoteBanner, type RemoteBannerState } from "../src/ui/remoteBanner";
+import {
+  applyRowAppearance,
+  collapseUploadedDirs,
+  renderDirRows,
+  renderIgnoreChips,
+  renderSelectionSummary,
+} from "../src/ui/selectionView";
 import type { DroppedFile } from "../src/lib/fileTree";
 import { pageElement, partsOf } from "./utils";
 
@@ -22,134 +26,49 @@ export interface SelectionCardOptions {
   onSummary?: (summary: SelectionSummary) => void;
 }
 
-let storyFileCounter = 0;
-
 /** Builds the toolbar + chip editor + checkbox tree for a staged folder. */
 export function buildSelectionTree(opts: SelectionCardOptions): HTMLElement {
   const selection = createSelectionModel();
   const rowByFile = new Map<File, FileRow>();
-  const dirEls = new Map<string, DirRowEls>();
+  let dirs = new Map<string, DirRowEls>();
 
+  const bar = pageElement<HTMLDivElement>("selection-bar");
+  bar.hidden = false;
+  const list = pageElement<HTMLUListElement>("file-list");
   const root = document.createElement("div");
-  root.innerHTML = `
-    <div class="select-toolbar">
-      <span class="select-toolbar-summary" data-role="summary"></span>
-      <span class="select-toolbar-actions">
-        <button type="button" class="mini-btn" data-role="select-all">Select all</button>
-        <button type="button" class="mini-btn" data-role="select-none">Select none</button>
-      </span>
-    </div>
-    <div class="ignore-chip-row">
-      <span>Ignoring:</span>
-      <span data-role="chips" style="display: contents"></span>
-      <input class="ignore-pattern-input" placeholder="Add pattern, e.g. *.tmp or scratch/" aria-label="Add ignore pattern" />
-      <button type="button" class="mini-btn" data-role="add-pattern">Add</button>
-    </div>
-    <ul id="file-list"></ul>
-  `;
-  const summaryEl = root.querySelector<HTMLSpanElement>('[data-role="summary"]')!;
-  const chipsEl = root.querySelector<HTMLSpanElement>('[data-role="chips"]')!;
-  const patternInput = root.querySelector<HTMLInputElement>(".ignore-pattern-input")!;
-  const list = root.querySelector<HTMLUListElement>("#file-list")!;
-
-  function applyRowAppearance(f: SelectionFile): void {
-    const row = rowByFile.get(f.file);
-    if (!row?.checkbox) return;
-    if (f.ignoredBy !== null) {
-      row.el.classList.add("deselected", "ignored");
-      row.checkbox.checked = false;
-      row.checkbox.disabled = true;
-      row.setBadge("Ignored", "mute");
-      row.setStatus("");
-      return;
-    }
-    row.checkbox.disabled = false;
-    row.checkbox.checked = f.checked;
-    row.el.classList.toggle("deselected", !f.checked);
-    row.el.classList.remove("ignored");
-    if (f.remote === "uploaded") {
-      row.setBadge("Uploaded", "ok");
-      row.setStatus(f.checked ? "will replace" : "already on EMBER", f.checked ? "warn" : "");
-    } else if (f.remote === "changed") {
-      row.setBadge("Changed", "warn");
-      row.setStatus(f.checked ? "will replace" : "differs on EMBER", f.checked ? "warn" : "");
-    } else if (selection.hasRemote()) {
-      row.setBadge("New", "upload");
-      row.setStatus("");
-    } else {
-      row.hideBadge();
-      row.setStatus("");
-    }
-  }
+  root.append(bar, list);
+  const part = partsOf(bar);
 
   function refresh(): void {
-    const aggregates = selection.dirAggregates();
-    for (const [dirPath, dir] of dirEls) {
-      const agg = aggregates.get(dirPath);
-      if (!agg) continue;
-      dir.checkbox.checked = agg.selectable > 0 && agg.selected === agg.selectable;
-      dir.checkbox.indeterminate = agg.selected > 0 && agg.selected < agg.selectable;
-      dir.checkbox.disabled = agg.selectable === 0;
-      dir.sizeEl.textContent =
-        agg.selectable === 0
-          ? humanSize(agg.allBytes)
-          : agg.selected === agg.selectable
-            ? humanSize(agg.selectableBytes)
-            : `${humanSize(agg.selectedBytes)} of ${humanSize(agg.selectableBytes)}`;
-    }
-    const s = selection.summary();
-    const filesStrong = document.createElement("strong");
-    filesStrong.textContent = `${s.selectedFiles} of ${s.totalFiles} ${plural(s.totalFiles, "file")}`;
-    const bytesStrong = document.createElement("strong");
-    bytesStrong.textContent = humanSize(s.selectedBytes);
-    summaryEl.replaceChildren(filesStrong, " selected, ", bytesStrong, ` of ${humanSize(s.totalBytes)}`);
-    renderChips();
-    opts.onSummary?.(s);
+    for (const f of selection.files()) applyRowAppearance(rowByFile.get(f.file)!, f, selection.hasRemote());
+    renderDirRows(dirs, selection.dirAggregates());
+    renderSelectionSummary(part("selection-summary"), selection.summary());
+    renderIgnoreChips(part("ignore-chips"), selection.patterns(), (pattern) => {
+      setPatterns(selection.patterns().filter((p) => p !== pattern));
+    });
+    opts.onSummary?.(selection.summary());
   }
 
-  function refreshAllRows(): void {
-    for (const f of selection.files()) applyRowAppearance(f);
-  }
-
-  function renderChips(): void {
-    chipsEl.replaceChildren(
-      ...selection.patterns().map((pattern) => {
-        const chip = document.createElement("span");
-        chip.className = "ignore-chip";
-        const text = document.createElement("span");
-        text.textContent = pattern;
-        const remove = document.createElement("button");
-        remove.type = "button";
-        remove.textContent = "✕";
-        remove.setAttribute("aria-label", `Stop ignoring ${pattern}`);
-        remove.addEventListener("click", () => {
-          selection.setPatterns(selection.patterns().filter((p) => p !== pattern));
-          refreshAllRows();
-          refresh();
-        });
-        chip.append(text, remove);
-        return chip;
-      }),
-    );
-  }
-
-  root.querySelector('[data-role="select-all"]')!.addEventListener("click", () => {
-    for (const f of selection.setSubtreeChecked("", true)) applyRowAppearance(f);
+  function setPatterns(patterns: string[]): void {
+    selection.setPatterns(patterns);
     refresh();
-  });
-  root.querySelector('[data-role="select-none"]')!.addEventListener("click", () => {
-    for (const f of selection.setSubtreeChecked("", false)) applyRowAppearance(f);
+  }
+
+  function setSubtreeChecked(dirPath: string, checked: boolean): void {
+    selection.setSubtreeChecked(dirPath, checked);
     refresh();
-  });
+  }
+
+  part("select-all-btn").addEventListener("click", () => setSubtreeChecked("", true));
+  part("select-none-btn").addEventListener("click", () => setSubtreeChecked("", false));
+  const patternInput = part<HTMLInputElement>("ignore-pattern-input");
   const addPattern = (): void => {
     const value = patternInput.value.trim();
     if (!value || selection.patterns().includes(value)) return;
     patternInput.value = "";
-    selection.setPatterns([...selection.patterns(), value]);
-    refreshAllRows();
-    refresh();
+    setPatterns([...selection.patterns(), value]);
   };
-  root.querySelector('[data-role="add-pattern"]')!.addEventListener("click", addPattern);
+  part("ignore-pattern-add").addEventListener("click", addPattern);
   patternInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter") addPattern();
   });
@@ -157,26 +76,22 @@ export function buildSelectionTree(opts: SelectionCardOptions): HTMLElement {
   // The tree render is async only for very large batches (it yields between chunks); fixture-
   // sized batches complete before the story is painted.
   void (async () => {
-    const rendered = await renderFileTree(list, opts.entries, (dirPath, checked) => {
-      for (const f of selection.setSubtreeChecked(dirPath, checked)) applyRowAppearance(f);
-      refresh();
-    });
-    for (const [dirPath, dir] of rendered.dirs) dirEls.set(dirPath, dir);
-    for (const entry of opts.entries) {
-      const container = rendered.targets.get(entry.file) ?? list;
-      const path = ["sourcedata/raw", entry.relativePath, entry.file.name].filter(Boolean).join("/");
-      const row = createFileRow(container, entry.file, `story-file-${storyFileCounter++}`, path, true);
-      rowByFile.set(entry.file, row);
-      const selected = selection.add(entry.file, entry.relativePath, path);
-      row.checkbox?.addEventListener("change", () => {
-        selection.setChecked(entry.file, row.checkbox!.checked);
-        applyRowAppearance(selected);
+    const tree = await renderFileTree(list, opts.entries, setSubtreeChecked);
+    dirs = tree.dirs;
+    for (const { file, relativePath } of opts.entries) {
+      const { row, path } = queueFileRow(tree.targets.get(file)!, file, relativePath, true);
+      rowByFile.set(file, row);
+      selection.add(file, relativePath, path);
+      row.checkbox!.addEventListener("change", () => {
+        selection.setChecked(file, row.checkbox!.checked);
         refresh();
       });
     }
     selection.setPatterns(opts.patterns ?? []);
-    if (opts.remote) selection.applyRemote(opts.remote);
-    refreshAllRows();
+    if (opts.remote) {
+      selection.applyRemote(opts.remote);
+      collapseUploadedDirs(dirs, selection.dirAggregates());
+    }
     refresh();
   })();
 

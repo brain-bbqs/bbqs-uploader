@@ -20,8 +20,8 @@ function buildDatasetCard(mode: Mode): HTMLElement {
     <form id="config-form">
       <div class="grid">
         <select${mode === "dropdown" ? "" : " hidden"}>
-          <option value="000123">Incoming: Throughput test (000123)</option>
-          <option value="000456">Incoming: Another lab dataset (000456)</option>
+          <option value="000123">(000123) Incoming: Throughput test</option>
+          <option value="000456">(000456) Incoming: Another lab dataset</option>
         </select>
         <p class="dandiset-single"${showMessage ? "" : " hidden"}>${showMessage ? MESSAGE_TEXT[mode] : ""}</p>
         <p class="dandiset-single"${mode === "single" ? "" : " hidden"}>
