@@ -141,8 +141,25 @@ function buildMockUploadPanel(): HTMLElement {
   return withCard(wrap);
 }
 
+// The mock files are drawn with Math.random, so it runs from a fixed seed while a story renders:
+// otherwise every visual snapshot would show a different batch.
+function withSeededRandom(story: () => HTMLElement): HTMLElement {
+  const original = Math.random;
+  let state = 1;
+  Math.random = () => {
+    state = (state * 16807) % 2147483647;
+    return state / 2147483647;
+  };
+  try {
+    return story();
+  } finally {
+    Math.random = original;
+  }
+}
+
 export default {
   title: "Injections/Mock upload",
+  decorators: [withSeededRandom],
 };
 
 export const MidTransferLight = {
