@@ -1,0 +1,19 @@
+# Agent skills this repository installs from bbqs-web-components, each pinned to a commit.
+# `apm install --frozen` restores them from apm.lock.yaml into .claude/skills/, where the copies are
+# generated and git-ignored: improve a skill in its own repository, then move the pins here.
+name: bbqs-uploader
+version: 1.0.0
+description: Agent skills this app installs from the shared BBQS collection.
+targets:
+  - claude
+dependencies:
+  apm:
+    - git: brain-bbqs/bbqs-web-components
+      path: skills/frontend-security
+      ref: d894d81b08c3d37e167a94715261170b9eb2162d
+    - git: brain-bbqs/bbqs-web-components
+      path: skills/reuse-license-setup
+      ref: d894d81b08c3d37e167a94715261170b9eb2162d
+  mcp: []
+includes: auto
+scripts: {}
