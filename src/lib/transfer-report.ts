@@ -30,9 +30,10 @@ export interface FileTransferStats {
   status: UploadOutcome | "pending";
 }
 
-// Bump on any breaking shape change, and update the schema's matching `const` (and its `.v1.`
-// filename/`$id`, once the bump is a major one) alongside it, so a reader can tell historical
-// report instances apart. Not tied to the uploader app's own package.json version.
+// Bump on any breaking shape change, and update the schema's matching `const` alongside it, so a
+// reader can tell historical report instances apart. A major bump gets a `.v2.` file with its own
+// `$id` next to the `.v1.` one, which stays published for the reports written with it. Not tied to
+// the uploader app's own package.json version.
 export const TRANSFER_REPORT_SCHEMA_VERSION = "1.0.0";
 
 export interface TransferReport {

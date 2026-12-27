@@ -336,13 +336,13 @@ None: this is the first review kept at this location.
 - **To decide**: add `../tests` and `../stories` to `configs/tsconfig.json`, or keep a second tsconfig that `typecheck` also runs. Either is a `configs/` change, so it needs the version bump.
 - **Applied** by adding `../tests` and `../stories` to the `include` of `configs/tsconfig.json`, which editors read as well. Still 0 errors.
 
-#### NV-3: One Chromatic story renders random data <a id="nv-3"></a>
+#### NV-3: One Chromatic story renders random data (`APPLIED`) <a id="nv-3"></a>
 
 - **Location**: `stories/injections/MockUpload.stories.ts:84`; `src/lib/mockUpload.ts:26`, `:30`, `:36`.
 - **Observation**: the story builds itself from `generateMockDroppedFiles(6)`, which draws names, folders and sizes from `Math.random()`. Nothing seeds it or excludes the story (there is no `parameters.chromatic` anywhere). Rendering it twice gives different markup (16 and 12 name nodes in one trial). `stories/fixtures.ts:1-3` exists so that stories "render identically on every visit (and in visual snapshots)", and this is the one story file that does not use it. The Chromatic build for this commit, which changed only workflow files, reported "Auto-accepted 2 changes"; INFERRED that these are this file's two stories.
 - **Why it is not a quality change**: the fix changes what a snapshot shows, and the two baselines need one acceptance.
 - **To decide**: fixed entries in the style of `stories/fixtures.ts`, or a seeded `Math.random` around the one call (tried: two renders are then identical). Stories only; no `src/` change.
-- **Decided**: fixed entries, once [#121](https://github.com/brain-bbqs/bbqs-uploader/pull/121), which changes the same story file, is merged or closed.
+- **Applied** in [#125](https://github.com/brain-bbqs/bbqs-uploader/pull/125) with a fixed seed: `Math.random` runs from it while a story of that file renders, so every snapshot shows the same files.
 
 #### NV-4: A Reset during a running batch is partly undone by the files still settling (`APPLIED`) <a id="nv-4"></a>
 
@@ -372,7 +372,7 @@ None: this is the first review kept at this location.
 - **Observation**: (1) `$id` is `https://upload.brain-bbqs.org/schemas/transfer-report.v1.schema.json`, but the build publishes no `schemas/` folder: `dist/` holds `index.html`, `favicon.ico`, `CNAME` and `assets/`, and nothing in `src/` imports the JSON file. INFERRED that the URL does not resolve; it was not fetched. (2) `sessionStartedAt` is described as the "timestamp of the first file dropped this session". The code sets it at the first Upload click (`src/main.ts:1292`).
 - **Why it is not a quality change**: the schema is the contract for readers outside this repository.
 - **To decide**: publish the file (a copy under `public/schemas/`) or treat `$id` as a name only; reword the description or move the timestamp.
-- **Applied** by moving the file to `public/schemas/`, so there is one copy and the build publishes it at its `$id`, and by rewording the description.
+- **Applied** by moving the file to `public/schemas/`, so there is one copy and the build publishes it at its `$id`, and by rewording the description. `files` has a description now as well: a report lists every file of the session so far, not only its own batch's. The description at the top of the file still speaks of one batch's files; [#120](https://github.com/brain-bbqs/bbqs-uploader/pull/120) rewrites that line, so it is corrected once #120 is merged or closed.
 
 #### NV-7: `addFiles` can still append a second folder, which the page no longer offers <a id="nv-7"></a>
 
@@ -380,7 +380,7 @@ None: this is the first review kept at this location.
 - **Observation**: `isFirstBatch` and `addedFiles += entries.length` support staging one folder on top of another. In the page, the dropzone and its file input are hidden once anything is staged (`:631`, `index.html:228`), and "Change folder" resets first (`:1526-1529`). So the append path runs when a test fires the hidden input a second time (for example `tests/unit/main.mock-upload.error.test.ts:51`, `:68`). INFERRED: it could also run if a second drop lands while a very large first one is still rendering, since the dropzone is hidden only at the end of `addFiles` (`:1279`).
 - **Why it is not a quality change**: removing the path changes what those tests exercise, and keeping it deserves a statement that it is intended.
 - **To decide**: single-folder staging as a rule (then guard a second call, and reset between picks in the tests), or a supported append.
-- **Decided**: one folder at a time, with a guard on a second call, once [#120](https://github.com/brain-bbqs/bbqs-uploader/pull/120), which changes the same tests, is merged or closed.
+- **Decided**: one folder at a time, with a guard on a second call, once [#120](https://github.com/brain-bbqs/bbqs-uploader/pull/120) and [#121](https://github.com/brain-bbqs/bbqs-uploader/pull/121), which both change tests that add a second folder, are merged or closed.
 
 #### NV-8: The first pipeline phase goes by four names, some of them public <a id="nv-8"></a>
 
@@ -421,7 +421,7 @@ Under the project's rules, each pull request that touches `src/` or `configs/` n
 5. **Renames**: CL-1, CL-2, CL-3. Later than ARC-1 (fewer places to rename) and, if NV-2 is accepted, after it (misses in tests and stories then fail the type check).
 6. **Tests and CI configuration**: DUP-6, DC-4. Verify with `npm test && npm run test:integration`; DC-4 has no local check.
 
-Not scheduled: the Needs verification items, each of which waits on a decision. NV-1, NV-4, NV-2 and NV-3 are the ones to decide first.
+The Needs verification items are all applied or decided, as noted at each. NV-9 goes with group 2 and NV-8 with group 4; NV-7 waits for the pull requests named there.
 
 ## Not changed (deliberately)
 
