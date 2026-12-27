@@ -12,7 +12,7 @@ import {
   listIncomingDandisets,
   type OAuthTokenSet,
 } from "@brain-bbqs/ember-client";
-import { createHashPool } from "../../src/lib/etag-worker";
+import { createHashPool } from "../../src/lib/hash-pool";
 import { ensureFreshToken, handleRedirectCallback } from "../../src/lib/oauth";
 import { listRemoteFiles } from "../../src/lib/remote-listing";
 import { STORAGE_KEY } from "../../src/lib/settings";
@@ -20,7 +20,7 @@ import { uploadTransferReport } from "../../src/lib/transfer-report";
 import { uploadFile } from "../../src/ui/processFile";
 
 vi.mock("../../src/lib/oauth");
-vi.mock("../../src/lib/etag-worker");
+vi.mock("../../src/lib/hash-pool");
 vi.mock("@brain-bbqs/ember-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@brain-bbqs/ember-client")>()),
   fetchArchiveUser: vi.fn(),

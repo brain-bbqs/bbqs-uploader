@@ -11,7 +11,7 @@ const isLarge = ({ file }: BatchItem): boolean => file.size >= SLOW_TRANSFER.lar
  * once it is scanned, so a huge one must not hold up all the others while it is read: the small files go
  * first, as they are listed, and then the large ones by size, where similar ones stay as they are listed.
  */
-export function sortForScan<T extends BatchItem>(batch: T[]): T[] {
+export function sortForHashing<T extends BatchItem>(batch: T[]): T[] {
   return batch.sort((a, b) => sizeClass(a) - sizeClass(b));
 }
 

@@ -3,7 +3,7 @@ import type { FilePart } from "@brain-bbqs/ember-client";
 // Persistent per-part checksum cache backed by IndexedDB (localStorage is far too small for
 // digest arrays and is synchronous). One record per file keyed by relativePath + name + size +
 // lastModified — browsers expose no absolute path or creation time, so this heuristic identity
-// is the best available; see the verification step in etag-worker.ts for how a stale hit on a
+// is the best available; see the verification step in hash-pool.ts for how a stale hit on a
 // changed-but-same-size file is caught before its cached etag is trusted.
 //
 // Stores only file names/relative paths and MD5 part digests — no credentials or tokens — so the

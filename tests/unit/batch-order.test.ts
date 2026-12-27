@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { runUploads, sortForScan } from "../../src/lib/batch-order";
+import { runUploads, sortForHashing } from "../../src/lib/batch-order";
 
 const MB = 1_000_000;
 const GB = 1000 * MB;
 
 const item = (name: string, size: number) => ({ name, file: { size } as File });
 
-describe("sortForScan", () => {
+describe("sortForHashing", () => {
   /** The order in which files of these sizes are scanned. */
   const order = (...sizes: number[]): number[] =>
-    sortForScan(sizes.map((size) => item("", size))).map(({ file }) => file.size);
+    sortForHashing(sizes.map((size) => item("", size))).map(({ file }) => file.size);
 
   it("puts small files before large ones, and those from small to large", () => {
     expect(order(500 * GB, 10 * MB, 5 * GB, 2 * GB)).toEqual([10 * MB, 2 * GB, 5 * GB, 500 * GB]);

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { hashPart } from "../../src/lib/etag";
-import type { HashWorkerRequest, HashWorkerResponse } from "../../src/lib/etag-worker";
+import type { HashWorkerRequest, HashWorkerResponse } from "../../src/lib/hash-pool";
 import type { FilePart } from "@brain-bbqs/ember-client";
 
 // In jsdom, `self` is the window, so the worker script wires itself onto window.onmessage and
@@ -27,7 +27,7 @@ beforeEach(async () => {
   vi.spyOn(window, "postMessage").mockImplementation((msg) => {
     posted.push(msg as HashWorkerResponse);
   });
-  await import("../../src/workers/etag.worker");
+  await import("../../src/workers/hash.worker");
 });
 
 // jsdom's Blob has no arrayBuffer(); Node's File implements the full interface hashPart needs.
@@ -35,7 +35,7 @@ import { File as NodeFile } from "node:buffer";
 const file = new NodeFile([new Uint8Array(64).map((_, i) => i)], "data.bin") as unknown as File;
 const part: FilePart = { number: 1, offset: 0, size: 64 };
 
-describe("etag.worker", () => {
+describe("hash.worker", () => {
   it("hashes a part, streaming progress before the digest", async () => {
     send({ type: "hash-part", requestId: 1, file, part });
 

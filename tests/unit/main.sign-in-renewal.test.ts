@@ -7,11 +7,11 @@ import "fake-indexeddb/auto";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import type { OAuthTokenSet, StoredArchiveSettings } from "@brain-bbqs/ember-client";
 import { bootMain, el, fakeFolderFile, flushMicrotasks, pickFolder, selectOnly } from "./helpers/mainHarness";
-import { createHashPool } from "../../src/lib/etag-worker";
+import { createHashPool } from "../../src/lib/hash-pool";
 import { uploadPartWithRetry } from "../../src/lib/s3-upload";
 import { STORAGE_KEY } from "../../src/lib/settings";
 
-vi.mock("../../src/lib/etag-worker");
+vi.mock("../../src/lib/hash-pool");
 vi.mock("../../src/lib/s3-upload");
 
 // Before the modules load, as the sign-in client keeps the clock that it finds then.

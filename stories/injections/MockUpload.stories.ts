@@ -4,7 +4,7 @@
 // address bar to see the real (animated) thing, or "?test&mock_upload=25&slow_transfer" for the
 // variant with the slow-transfer hint.
 import { friendlyEta } from "@brain-bbqs/utils";
-import { sortForScan } from "../../src/lib/batch-order";
+import { sortForHashing } from "../../src/lib/batch-order";
 import type { DroppedFile } from "../../src/lib/fileTree";
 import { createLongUploadNote } from "../../src/lib/long-upload";
 import { generateMockDroppedFiles } from "../../src/lib/mockUpload";
@@ -37,7 +37,7 @@ interface Batch {
 // two are done, two are being sent, one waits, and the last one is scanned up to `scanned`.
 function caughtMidTransfer(files: DroppedFile[], scanned: number): BatchFile[] {
   const sent = [1, 1, 0.64, 0.21, 0, 0];
-  const order = sortForScan([...files]);
+  const order = sortForHashing([...files]);
   return files.map((file) => {
     const i = order.indexOf(file);
     return { ...file, scanned: i === 5 ? scanned : 1, sent: sent[i] };

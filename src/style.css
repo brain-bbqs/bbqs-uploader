@@ -698,12 +698,12 @@
 
 /* The scan/upload color pairing: each phase's dot, title, percentage, and bar fill share one
    hue, so the two bars read as distinct things rather than the same color at two widths. */
-.progress-phase--scan .progress-phase-label,
-.progress-phase--scan .progress-phase-pct {
+.progress-phase--hash .progress-phase-label,
+.progress-phase--hash .progress-phase-pct {
   color: var(--scan);
 }
-.progress-phase--scan .progress-phase-dot,
-.progress-phase--scan .progress-summary-bar > div {
+.progress-phase--hash .progress-phase-dot,
+.progress-phase--hash .progress-summary-bar > div {
   background: var(--scan);
 }
 .progress-phase--upload .progress-phase-label,

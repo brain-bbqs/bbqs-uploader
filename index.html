@@ -179,7 +179,7 @@
               Drop your dataset folder here, or
               <button type="button" id="browse-folder-btn" class="dz-browse">browse for a folder</button>.
             </p>
-            <p class="dz-hint">Everything inside the folder is scanned first; you choose what to include next.</p>
+            <p class="dz-hint">Everything inside the folder is listed first; you choose what to include next.</p>
             <p id="dropzone-reject" class="dz-reject" hidden></p>
           </div>
           <input type="file" id="folder-input" webkitdirectory multiple hidden />
@@ -194,7 +194,7 @@
 
       <section class="card" id="files-card" hidden>
         <div id="progress-summary" class="progress-summary" hidden>
-          <div class="progress-phase progress-phase--scan">
+          <div class="progress-phase progress-phase--hash">
             <div class="progress-phase-head">
               <span class="progress-phase-dot" aria-hidden="true"></span>
               <span class="progress-phase-label">Scanning</span>
@@ -404,12 +404,12 @@
           ></a>
           <span class="footer-dot" aria-hidden="true">&middot;</span>
           <button
-            id="clear-scan-cache-btn"
+            id="clear-checksum-cache-btn"
             class="whats-new-link"
             type="button"
-            title="Forget cached file scan digests, so the next upload scans every file from scratch"
+            title="Forget the results of earlier scans, so the next upload scans every file from scratch"
           >
-            Clear checksum cache
+            Clear scan cache
           </button>
         </div>
       </div>

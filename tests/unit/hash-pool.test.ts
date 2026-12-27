@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InterruptedError } from "@brain-bbqs/utils";
-import { createHashPool } from "../../src/lib/etag-worker";
-import type { HashWorkerRequest, HashWorkerResponse } from "../../src/lib/etag-worker";
+import { createHashPool } from "../../src/lib/hash-pool";
+import type { HashWorkerRequest, HashWorkerResponse } from "../../src/lib/hash-pool";
 import { combineDigests, type FilePart } from "@brain-bbqs/ember-client";
 import { hashPart } from "../../src/lib/etag";
 import type { CachedDigests, ChecksumCache } from "../../src/lib/checksum-cache";

@@ -7,7 +7,7 @@ const TINY = 2000;
 const IMAGE = 8 * MB;
 const HOUR = 60 * 60;
 const UPLOADS = 8;
-const NOTHING_KNOWN: BatchPace = { scan: null, upload: null, uploadBytesPerSec: null };
+const NOTHING_KNOWN: BatchPace = { hash: null, upload: null, uploadBytesPerSec: null };
 
 interface Options {
   /** Before the bytes of a file, and the same again after them. */
@@ -129,8 +129,8 @@ describe("createTimeLeftEstimate", () => {
     const { run, left } = startBatch(...files(5000, TINY));
     run(65);
     expect(left({ upload: 2 * HOUR })).toEqual({ seconds: 2 * HOUR, isMinimum: false });
-    expect(left({ upload: 2 * HOUR, scan: 3 * HOUR })).toEqual({ seconds: 3 * HOUR, isMinimum: false });
-    expect(left({ upload: 60, scan: 60 }).seconds).toBeGreaterThan(1000);
+    expect(left({ upload: 2 * HOUR, hash: 3 * HOUR })).toEqual({ seconds: 3 * HOUR, isMinimum: false });
+    expect(left({ upload: 60, hash: 60 }).seconds).toBeGreaterThan(1000);
   });
 
   it("goes by the speed of the large files while most of the bytes are theirs", () => {
