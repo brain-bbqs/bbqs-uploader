@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.18
+## 1.3.19
 
 #### 🚀 Enhancement
 
@@ -9,6 +9,12 @@
 #### 🐛 Bug Fix
 
 - Corrected the message for an empty file, which named DANDI instead of EMBER, and the tooltip of "Clear checksum cache", since files are scanned when you click "Upload" ([#124](https://github.com/brain-bbqs/bbqs-uploader/pull/124))
+
+## 1.3.18
+
+#### 🏠 Internal
+
+- Tried Argos in place of Chromatic for the visual snapshots, now covering Firefox and WebKit too; the app behaves as before ([#125](https://github.com/brain-bbqs/bbqs-uploader/pull/125))
 
 ## 1.3.17
 
