@@ -48,9 +48,12 @@ import {
 import { createHashPool } from "./lib/etag-worker";
 import { openChecksumCache, checksumCacheKey } from "./lib/checksum-cache";
 import { planParts } from "./lib/etag";
+import { batchTimeLeft, createLongUploadNote, createStallWatch, type TimeLeft } from "./lib/long-upload";
 import {
   createSlowTransferMonitor,
+  SLOW_TRANSFER,
   slowTransferMessage,
+  type PhaseProgress,
   type SlowTransfer,
   type TransferSide,
 } from "./lib/slow-transfer";
@@ -90,13 +93,13 @@ const dirEls = new Map<string, DirRowEls>();
 // totalFiles below, which only counts files handed to an upload batch and feeds the progress
 // summary now that hashing starts at "Upload" rather than on drop.
 let addedFiles = 0;
-// Counts files past their own hash job (i.e. actually transferring bytes right now), as opposed
+// The files past their own hash job (i.e. actually transferring bytes right now), as opposed
 // to `uploadBatchActive()`, which is true for the whole batch from the moment "Upload" is clicked.
 // A batch can have plenty of large files still mid-scan while only a couple of small ones have
 // started transferring; using the batch-wide flag as the rate tracker's "is anything active"
 // signal would treat that lull as real (near-zero) throughput and decay the ETA toward
 // nonsense instead of freezing it the way a genuine stall does (see `stopped` in renderPhaseBar).
-let activeUploadTransfers = 0;
+const uploadingFiles = new Set<File>();
 // Bumped by every Reset. Files a running batch had in flight still settle after one, when everything
 // above and below may already belong to the next batch, so a batch checks this before it acts.
 let resetSeq = 0;
@@ -179,6 +182,7 @@ function registerHashJob(
         hashBytesGivenUp += file.size - bytesDone;
         // It will not be sent either, and the upload queue may only get to it much later.
         uploadBytesGivenUp += file.size;
+        addPendingBytes(file, -file.size);
       }
       if (stats && bytesDone > 0) stats.checksum = phaseStats(checksumStart, bytesDone);
     })
@@ -249,12 +253,15 @@ function startHashing(file: File, row: FileRow, relativePath: string): HashJob {
 // Mock counterpart to startHashing(): animates the "Scanning" phase for a fake (or, in mock mode,
 // a genuinely dropped) file instead of running it through the real hash pool.
 function startMockHashing(file: File, row: FileRow): HashJob {
-  return registerHashJob(file, row, [], (signal) =>
-    simulateProgress(file.size, mockDurationMs(file, "drive"), signal, (bytesDone) => {
+  return registerHashJob(file, row, [], async (signal) => {
+    // Until the whole batch is counted, as the files share the speed of a paced preview.
+    await Promise.resolve();
+    await simulateProgress(file.size, mockDurationMs(file, "drive"), signal, (bytesDone) => {
       row.setProgress(Math.min(0.999, file.size > 0 ? bytesDone / file.size : 1));
       reportHashBytes(file, bytesDone, false);
-    }).then(() => "mock-etag"),
-  );
+    });
+    return "mock-etag";
+  });
 }
 
 // Debug-only escape hatch for looking at the slow-transfer hint: "?test&mock_upload=N&slow_transfer"
@@ -270,10 +277,26 @@ function readTestSlowTransferOverride(): SlowTransfer | null {
   return { side: "network", bytesPerSec: 4 * 1024 * 1024, driveRuledOut: cause !== "unclear" };
 }
 const slowTransferPreview = readTestSlowTransferOverride();
-const SLOW_PREVIEW_STRETCH = 10;
+
+// Debug-only escape hatches for the two messages about long uploads. "?test&mock_upload=N&long_upload"
+// sends the mock files at a made-up speed that takes hours and shows the note that goes with it, as
+// "slow_transfer" does too. "?test&mock_upload=N&stalled_upload" keeps the mock uploads at 0% and
+// shows the stall at once. No effect on a real upload; see docs/README.md.
+function hasTestFlag(name: string): boolean {
+  const params = new URLSearchParams(window.location.search);
+  return params.has("test") && params.has(name);
+}
+const stalledUploadPreview = hasTestFlag("stalled_upload");
+/** The phase that a preview slows down, and how fast that one runs. */
+const pacedPreview: { side: TransferSide; bytesPerSec: number } | null =
+  slowTransferPreview ?? (hasTestFlag("long_upload") ? { side: "network", bytesPerSec: 15 * 1024 * 1024 } : null);
 
 function mockDurationMs(file: File, side: TransferSide): number {
-  return mockPhaseDurationMs(file.size) * (slowTransferPreview?.side === side ? SLOW_PREVIEW_STRETCH : 1);
+  if (side === "network" && stalledUploadPreview) return Infinity;
+  if (pacedPreview?.side !== side) return mockPhaseDurationMs(file.size);
+  // The files that are sent at the same time share the speed; every scan runs at once.
+  const sharedBy = side === "drive" ? totalFiles : Math.min(totalFiles, FILE_CONCURRENCY);
+  return (file.size * sharedBy * 1000) / pacedPreview.bytesPerSec;
 }
 
 // Mock counterpart to uploadFile(): animates the "Uploading" phase instead of hitting the real
@@ -324,6 +347,9 @@ let uploadDoneBytes = 0;
 // freeze where a cancel landed, but it is no longer work that is left.
 let hashBytesGivenUp = 0;
 let uploadBytesGivenUp = 0;
+// The size of the files that are not done with yet, and of the large ones among them.
+let pendingBytes = 0;
+let pendingLargeFileBytes = 0;
 let hashedFiles = 0;
 let totalFiles = 0;
 const counts: Record<UploadOutcome, number> = { done: 0, replaced: 0, error: 0, cancelled: 0, blocked: 0 };
@@ -364,6 +390,9 @@ const uploadRate: RateTracker = { lastSampleTime: null, lastSampleBytes: 0, byte
 
 // Watches for a transfer slow enough that better equipment would help; see SLOW_TRANSFER for when.
 const slowTransfer = createSlowTransferMonitor();
+// Watch for the two things worth saying about an upload that takes hours; see LONG_UPLOAD.
+const stallWatch = createStallWatch();
+const longUploadNote = createLongUploadNote();
 
 function sampleRate(tracker: RateTracker, doneBytes: number): number {
   const now = performance.now();
@@ -416,12 +445,16 @@ function reportUploadBytes(file: File, bytesDone: number): void {
   // Same whole-byte rounding as reportHashBytes, and for the same reason.
   const rounded = Math.round(bytesDone);
   const prev = lastUploadBytes.get(file) ?? 0;
-  uploadDoneBytes += rounded - prev;
   // A file gets to its full size by a credit: it failed, the archive already has its content, or the
   // archive has checked what was sent (progress stops at 99.9% until then). Other parts of a failed
-  // file may still report after that. None of these steps says how fast the transfer is.
-  if (rounded < file.size && prev < file.size) {
-    slowTransfer.addBytes(performance.now(), "network", rounded - prev, file.size);
+  // file may still report after that, which must not turn the rest of it into work that is left.
+  if (lastUploadBytes.has(file) && prev === file.size) return;
+  uploadDoneBytes += rounded - prev;
+  // The credit says nothing about how fast the transfer is.
+  if (rounded < file.size) {
+    const now = performance.now();
+    slowTransfer.addBytes(now, "network", rounded - prev, file.size);
+    if (rounded > prev) stallWatch.sent(now);
   }
   lastUploadBytes.set(file, rounded);
   scheduleProgressUpdate();
@@ -521,7 +554,7 @@ function updateProgressSummary(): void {
     uploadRate,
     uploadDoneBytes,
     settledFiles(),
-    activeUploadTransfers > 0,
+    uploadingFiles.size > 0,
   );
 
   const leftParts: string[] = [];
@@ -531,16 +564,61 @@ function updateProgressSummary(): void {
   if (counts.blocked) leftParts.push(`${counts.blocked} blocked`);
   els.progressFooterLeft.textContent = leftParts.join(", ");
   els.progressFooterMid.textContent = counts.replaced ? `${counts.replaced} replaced` : "";
-  renderSlowTransferHint(currentSlowTransfer());
+  const slow = currentSlowTransfer();
+  const stalled = isUploadStalled();
+  renderTransferHint(slow && slowTransferMessage(slow), stalled);
+  const time = longUploadNote.update(currentTimeLeft());
+  renderLongUploadNote(stalled ? null : time);
+}
+
+function isUploadStalled(): boolean {
+  if (mockMode) return stalledUploadPreview && uploadingFiles.size > 0;
+  return stallWatch.check(performance.now(), Array.from(uploadingFiles).some(hasPartsToSend));
+}
+
+// Not so for a file that waits for the archive: to start, or, at 99.9%, to put it together and check
+// it. That can take a while in which nothing is sent. A first part that does not get through looks
+// the same as waiting to start, until its first attempt has failed.
+function hasPartsToSend(file: File): boolean {
+  const sent = lastUploadBytes.get(file);
+  return sent !== undefined && sent < Math.round(file.size * 0.999);
+}
+
+function addPendingBytes(file: File, bytes: number): void {
+  pendingBytes += bytes;
+  if (file.size >= SLOW_TRANSFER.largeFileBytes) pendingLargeFileBytes += bytes;
+}
+
+function currentTimeLeft(): TimeLeft | null {
+  const { drive, network } = phaseProgress();
+  if (network.status === "over" || network.bytesLeft <= 0) return null;
+  if (mockMode && pacedPreview) {
+    const isRunning = pacedPreview.side === "drive" ? drive.status !== "over" : uploadingFiles.size > 0;
+    const { bytesLeft } = pacedPreview.side === "drive" ? drive : network;
+    return isRunning
+      ? { seconds: bytesLeft / pacedPreview.bytesPerSec, isMinimum: pacedPreview.side === "drive" }
+      : null;
+  }
+  const mostlyLargeFiles = pendingLargeFileBytes >= pendingBytes * SLOW_TRANSFER.largeFileShare;
+  return batchTimeLeft(
+    drive.status !== "over",
+    slowTransfer.scanSecondsLeft(),
+    slowTransfer.uploadSecondsLeft(mostlyLargeFiles),
+  );
 }
 
 function currentSlowTransfer(): SlowTransfer | null {
-  const scanning = activeHashes.size > 0;
-  const uploading = activeUploadTransfers > 0;
   if (mockMode && slowTransferPreview) {
-    return (slowTransferPreview.side === "drive" ? scanning : uploading) ? slowTransferPreview : null;
+    const running = slowTransferPreview.side === "drive" ? activeHashes : uploadingFiles;
+    return running.size > 0 ? slowTransferPreview : null;
   }
-  return slowTransfer.check(performance.now(), {
+  return slowTransfer.check(performance.now(), phaseProgress());
+}
+
+function phaseProgress(): Record<TransferSide, PhaseProgress> {
+  const scanning = activeHashes.size > 0;
+  const uploading = uploadingFiles.size > 0;
+  return {
     drive: {
       status: scanning ? "running" : "over",
       bytesLeft: totalBytes - hashDoneBytes - hashBytesGivenUp,
@@ -551,15 +629,26 @@ function currentSlowTransfer(): SlowTransfer | null {
       status: uploading ? "running" : scanning || uploadBatchActive() ? "waiting" : "over",
       bytesLeft: totalBytes - uploadDoneBytes - uploadBytesGivenUp,
     },
-  });
+  };
 }
 
-function renderSlowTransferHint(slow: SlowTransfer | null): void {
-  els.slowTransferHint.hidden = slow === null;
-  if (!slow) return;
-  // Written only when it changes, or a screen reader would start over at every update.
-  const message = slowTransferMessage(slow);
-  if (els.slowTransferText.textContent !== message) els.slowTransferText.textContent = message;
+function renderTransferHint(slowMessage: string | null, stalled: boolean): void {
+  // Everything is written only when it changes, or a screen reader would start over at every update.
+  const setHidden = (el: HTMLElement, hidden: boolean): void => {
+    if (el.hidden !== hidden) el.hidden = hidden;
+  };
+  setHidden(els.slowTransferHint, !slowMessage && !stalled);
+  setHidden(els.stalledUploadText, !stalled);
+  setHidden(els.slowTransferText, stalled);
+  // The tips are about speed, which is not what a stalled upload lacks.
+  setHidden(els.slowTransferBtn, stalled);
+  if (slowMessage && els.slowTransferText.textContent !== slowMessage) els.slowTransferText.textContent = slowMessage;
+}
+
+function renderLongUploadNote(time: string | null): void {
+  els.longUploadNote.hidden = time === null;
+  els.longUploadTime.hidden = !time;
+  if (time && els.longUploadTime.textContent !== time) els.longUploadTime.textContent = time;
 }
 
 // The slider's ruler is drawn at fixed percentages of the track — a tick per possible value
@@ -611,6 +700,8 @@ initWhatsNew(els.whatsNew, { changelog });
 // theme override before first paint, so the toggle only has to flip and persist it.
 initThemeToggle(els.themeToggle, { storageKey: THEME_KEY });
 
+// The same place to ask for help as in the tips.
+els.helpdeskLink.href = els.consultationLink.href;
 for (const opener of [els.speedTipsBtn, els.slowTransferBtn]) {
   opener.addEventListener("click", () => els.speedTipsModal.showModal());
 }
@@ -1440,6 +1531,7 @@ async function startUpload(): Promise<void> {
     });
     totalFiles++;
     totalBytes += f.file.size;
+    addPendingBytes(f.file, f.file.size);
     // Hashing for the whole batch starts here, up front: the hash pool bounds concurrency
     // itself, and the per-file upload queue below awaits each file's own job.
     startHashing(f.file, row, f.relativePath);
@@ -1474,10 +1566,11 @@ async function startUpload(): Promise<void> {
     if (!scanned) {
       // Given up when its scan ended; from here on the outcome below accounts for its bytes.
       uploadBytesGivenUp -= file.size;
+      addPendingBytes(file, file.size);
     } else if (!waitingUploads.delete(file)) {
       return; // a Cancel ended it while it waited for this turn
     }
-    activeUploadTransfers++;
+    uploadingFiles.add(file);
     const uploadStart = startPhase();
     uploadStarts.set(file, uploadStart);
     let outcome: UploadOutcome;
@@ -1487,9 +1580,10 @@ async function startUpload(): Promise<void> {
         : await uploadFile(row, file, path, cfg, activeUploads, job, (bytesDone) => reportUploadBytes(file, bytesDone));
     } finally {
       uploadStarts.delete(file);
-      if (seq === resetSeq) activeUploadTransfers--;
+      uploadingFiles.delete(file);
     }
     if (seq !== resetSeq) return;
+    addPendingBytes(file, -file.size);
     counts[outcome]++;
     const stats = fileStats.get(file);
     if (stats) {
@@ -1559,6 +1653,8 @@ function resetUploader(): void {
   uploadDoneBytes = 0;
   hashBytesGivenUp = 0;
   uploadBytesGivenUp = 0;
+  pendingBytes = 0;
+  pendingLargeFileBytes = 0;
   hashedFiles = 0;
   counts.done = 0;
   counts.replaced = 0;
@@ -1573,8 +1669,10 @@ function resetUploader(): void {
     tracker.firstProgressTime = null;
   }
   slowTransfer.reset();
+  stallWatch.reset();
+  longUploadNote.update(null);
 
-  activeUploadTransfers = 0;
+  uploadingFiles.clear();
   els.destRoot.hidden = true;
   els.progressSummary.hidden = true;
   els.expandDepthInput.value = "0";
@@ -1724,10 +1822,13 @@ els.cancelAllBtn.addEventListener("click", () => {
     row.setBadge("Cancelled", "warn");
     counts.cancelled++;
     uploadBytesGivenUp += file.size;
+    addPendingBytes(file, -file.size);
     fileStats.get(file)!.status = "cancelled";
   }
   waitingUploads.clear();
   slowTransfer.reset();
+  stallWatch.reset();
+  longUploadNote.update(null);
 });
 els.resetAllBtn.addEventListener("click", resetUploader);
 els.clearScanCacheBtn.addEventListener("click", () => {

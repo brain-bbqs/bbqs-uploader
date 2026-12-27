@@ -266,7 +266,23 @@
             <div role="status">
               <div id="slow-transfer-hint" class="slow-transfer-hint" hidden>
                 <span id="slow-transfer-text"></span>
+                <span id="stalled-upload-text" hidden>
+                  Nothing has been sent for more than 2 minutes. Check your internet connection and the drive your files
+                  are on. If the issue persists, please contact our
+                  <a id="helpdesk-link" target="_blank" rel="noopener">helpdesk</a>.
+                </span>
                 <button type="button" id="slow-transfer-btn" class="mini-btn">See tips</button>
+              </div>
+            </div>
+            <!-- Not a live region: it changes with the time left, and none of it is news. -->
+            <div id="long-upload-note" class="long-upload-note" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7v5l3.2 2" />
+              </svg>
+              <div>
+                <strong id="long-upload-time"></strong>
+                <span>Keep this tab open and your computer awake.</span>
               </div>
             </div>
           </div>
@@ -434,6 +450,7 @@
           <li>Use Fiber internet rather than cable or DSL, if available.</li>
           <li>
             <a
+              id="consultation-link"
               href="https://github.com/orgs/brain-bbqs/discussions/new?category=q-a&title=Consultation+request%3A+Improve+transfer+speeds&body=Hi+EMBER+Team%2C%0A%0AI%27d+like+to+request+a+consultation+to+help+improve+my+transfer+speeds.%0A%0AHere%27s+some+context+on+my+setup%3A%0A-+"
               target="_blank"
               rel="noopener"

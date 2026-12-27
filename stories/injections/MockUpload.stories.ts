@@ -82,6 +82,18 @@ function progressPhaseMarkup(opts: {
   `;
 }
 
+function longUploadNoteMarkup(timeLeft: string): string {
+  return `
+    <div class="long-upload-note">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.2 2" /></svg>
+      <div>
+        <strong>${timeLeft}</strong>
+        <span>Keep this tab open and your computer awake.</span>
+      </div>
+    </div>
+  `;
+}
+
 /** What sets the stories apart: six files, and how their upload is going. */
 interface UploadState {
   entries: DroppedFile[];
@@ -94,7 +106,7 @@ function midTransfer(): UploadState {
   return { entries: generateMockDroppedFiles(6), rate: "180 MB/s", eta: "~46 seconds" };
 }
 
-// On fixed files rather than random ones, so that every visual snapshot shows the same.
+// On fixed files, because the time left is worked out for their sizes.
 function slowTransfer(): UploadState {
   const slow: SlowTransfer = { side: "network", bytesPerSec: 4 * 1024 * 1024, driveRuledOut: true };
   return {
@@ -106,6 +118,7 @@ function slowTransfer(): UploadState {
         <span>${slowTransferMessage(slow)}</span>
         <button type="button" class="mini-btn">See tips</button>
       </div>
+      ${longUploadNoteMarkup("About 8 hours left")}
     `,
   };
 }
