@@ -170,7 +170,7 @@ function buildMockUploadPanel({ entries, rate, eta, hint }: UploadState): HTMLEl
   renderNode(buildTree(entries), fileList, rows);
 
   // A believable spread of per-row states for a batch caught mid-transfer: a couple finished, a
-  // couple uploading, one still scanning, one still queued -- left alone in its default state.
+  // couple uploading, one still scanning, one scanned that waits for its upload.
   rows[0]?.setBadge("Done", "ok");
   rows[0]?.setProgress(1, true);
   rows[1]?.setBadge("Done", "ok");
@@ -181,6 +181,7 @@ function buildMockUploadPanel({ entries, rate, eta, hint }: UploadState): HTMLEl
   rows[3]?.setBadge("Uploading", "upload");
   rows[3]?.setStatus("21%");
   rows[3]?.setProgress(0.21);
+  for (const row of rows.slice(4)) row.setBadge("Scanned", "mute");
   // Not next to the hint, which rules out the drive only once every scan is over.
   if (!hint) {
     rows[4]?.setBadge("Scanning", "scan");

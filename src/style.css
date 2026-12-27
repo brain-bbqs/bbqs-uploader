@@ -286,7 +286,7 @@
 .file-item.ignored > .file-name {
   font-style: italic;
 }
-/* Neutral badge for pattern-ignored files (the other badge kinds are all "activity" colors). */
+/* Neutral badge for files with which nothing happens right now: ignored, waiting or scanned ones. */
 .badge.mute {
   background: var(--border);
   color: var(--muted);

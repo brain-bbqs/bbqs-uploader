@@ -87,7 +87,14 @@ beforeAll(async () => {
   vi.mocked(fetchDraftMetadata).mockResolvedValue({});
   vi.mocked(listRemoteFiles).mockResolvedValue(new Map());
   vi.mocked(uploadTransferReport).mockResolvedValue(undefined);
-  vi.mocked(createHashPool).mockReturnValue({ hash: () => Promise.resolve("etag") });
+  vi.mocked(createHashPool).mockReturnValue({
+    hash: async (_file, _parts, onProgress, _signal, _cacheKey, onStart) => {
+      onStart!();
+      await Promise.resolve();
+      onProgress(1, true);
+      return "etag";
+    },
+  });
   vi.mocked(findExistingAsset).mockResolvedValue(null);
   vi.mocked(createOrReplaceAsset).mockResolvedValue({ asset_id: "asset", path: "path" });
   vi.mocked(uploadBlob).mockImplementation(
@@ -158,7 +165,7 @@ describe("Cancel during a real upload", () => {
     sent.get("lingering2.bin")!.stop();
     await settle();
     expect(reports()).toHaveLength(4);
-    expect(badges("c1.bin", "c2.bin", "c3.bin")).toEqual(["Uploading", "Uploading", null]);
+    expect(badges("c1.bin", "c2.bin", "c3.bin")).toEqual(["Uploading", "Uploading", "Scanned"]);
     expect(el("cancel-all-btn").hidden).toBe(false);
 
     for (const name of ["c1.bin", "c2.bin", "c3.bin"]) {

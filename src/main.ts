@@ -1,5 +1,5 @@
 import "./style.css";
-import { bytesPerSecToMBps, errorMessage, friendlyEta, humanSize, runQueue } from "@brain-bbqs/utils";
+import { bytesPerSecToMBps, errorMessage, friendlyEta, humanSize } from "@brain-bbqs/utils";
 import {
   bindAccountMenu,
   createHumanSubjectsGate,
@@ -24,7 +24,7 @@ import {
 } from "@brain-bbqs/ember-client";
 import { getElements } from "./ui/elements";
 import { initDropzone, type AcceptedFolder } from "./ui/dropzone";
-import { queueFileRow, uploadFile, type UploadOutcome, type HashJob } from "./ui/processFile";
+import { queueFileRow, showFileError, uploadFile, type UploadOutcome, type HashJob } from "./ui/processFile";
 import { createSelectionModel, type SelectionFile } from "./lib/selection";
 import { isHiddenBrowseDir, listRemoteFiles, REMOTE_PREFIX } from "./lib/remote-listing";
 import {
@@ -49,10 +49,11 @@ import {
 import { createHashPool } from "./lib/etag-worker";
 import { openChecksumCache, checksumCacheKey } from "./lib/checksum-cache";
 import { planParts } from "./lib/etag";
-import { batchTimeLeft, createLongUploadNote, createStallWatch, type TimeLeft } from "./lib/long-upload";
+import { runUploads, sortForScan } from "./lib/batch-order";
+import { createLongUploadNote, createStallWatch } from "./lib/long-upload";
+import { createTimeLeftEstimate, type TimeLeft } from "./lib/time-left";
 import {
   createSlowTransferMonitor,
-  SLOW_TRANSFER,
   slowTransferMessage,
   type PhaseProgress,
   type SlowTransfer,
@@ -97,7 +98,7 @@ const dirEls = new Map<string, DirRowEls>();
 let addedFiles = 0;
 // The files past their own hash job (i.e. actually transferring bytes right now), as opposed
 // to `uploadBatchActive()`, which is true for the whole batch from the moment "Upload" is clicked.
-// A batch can have plenty of large files still mid-scan while only a couple of small ones have
+// A batch can have plenty of large files still to be scanned while only a couple of small ones have
 // started transferring; using the batch-wide flag as the rate tracker's "is anything active"
 // signal would treat that lull as real (near-zero) throughput and decay the ETA toward
 // nonsense instead of freezing it the way a genuine stall does (see `stopped` in renderPhaseBar).
@@ -141,20 +142,31 @@ let sessionStartedAt: string | null = null;
 const sentTo = new Map<File, string>();
 
 // Shared scaffolding for the real and mock hashing paths: the "Scanning" badge, cancel
-// bookkeeping, and settle handling around whatever `start` actually runs.
+// bookkeeping, and settle handling around whatever `start` actually runs. A batch registers all of
+// its files at once, so `start` says when the turn of this one has come.
 function registerHashJob(
   file: File,
   row: FileRow,
   parts: FilePart[],
-  start: (signal: AbortSignal) => Promise<string>,
+  start: (signal: AbortSignal, onStart: () => void) => Promise<string>,
 ): HashJob {
   ensureTicker();
-  row.setBadge("Scanning", "scan");
+  row.setBadge("Waiting", "mute");
   const abort = new AbortController();
   activeHashes.add(abort);
   updateCancelAllVisibility();
-  const checksumStart = startPhase();
-  const promise = start(abort.signal);
+  let checksumStart: PhaseStart | null = null;
+  const promise = start(abort.signal, () => {
+    row.setBadge("Scanning", "scan");
+    checksumStart = startPhase();
+  });
+  // Goes by what was really read: a saved checksum spares all but one part, and a cancelled or failed
+  // scan stops halfway. The report's checksum field stays null (its initial value) without any of it.
+  const recordChecksum = () => {
+    const stats = fileStats.get(file);
+    const bytesRead = readBytes.get(file) ?? 0;
+    if (stats && checksumStart && bytesRead > 0) stats.checksum = phaseStats(checksumStart, bytesRead);
+  };
   promise
     .then(() => {
       // Skip bookkeeping for a file resetUploader() already forgot about (Reset clicked mid-scan).
@@ -162,9 +174,8 @@ function registerHashJob(
       waitingUploads.set(file, row);
       hashedFiles++;
       reportHashBytes(file, file.size, false);
-      row.hideBadge();
-      const stats = fileStats.get(file);
-      if (stats) stats.checksum = phaseStats(checksumStart, file.size);
+      row.setBadge("Scanned", "mute");
+      recordChecksum();
     })
     .catch((e: unknown) => {
       // Surfaced again (and handled) once uploadFile awaits this same promise; a cancelled scan
@@ -176,19 +187,16 @@ function registerHashJob(
       if (e instanceof DOMException && e.name === "AbortError") {
         row.setBadge("Cancelled", "warn");
       } else {
-        row.hideBadge();
+        // Its upload will report the same, but only when its turn comes, which can take hours.
+        void showFileError(e, row, file);
       }
-      // The report's checksum field stays null (its initial value) when not a single chunk was
-      // hashed before settling; a partial scan still records the rate it managed up to that point.
-      const stats = fileStats.get(file);
-      const bytesDone = lastHashBytes.get(file) ?? 0;
       if (hashJobs.has(file)) {
-        hashBytesGivenUp += file.size - bytesDone;
+        hashBytesGivenUp += file.size - (lastHashBytes.get(file) ?? 0);
         // It will not be sent either, and the upload queue may only get to it much later.
         uploadBytesGivenUp += file.size;
-        addPendingBytes(file, -file.size);
+        timeLeftEstimate.add(file.size, -1);
       }
-      if (stats && bytesDone > 0) stats.checksum = phaseStats(checksumStart, bytesDone);
+      recordChecksum();
     })
     .finally(() => {
       row.setProgress(0);
@@ -217,8 +225,9 @@ function startFrozenHashing(file: File, row: FileRow): HashJob {
     file,
     row,
     [],
-    (signal) =>
+    (signal, onStart) =>
       new Promise<string>((_, reject) => {
+        onStart();
         signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
       }),
   );
@@ -231,8 +240,8 @@ function startHashing(file: File, row: FileRow, relativePath: string): HashJob {
   // rejects). Since startHashing runs inside startUpload()'s loop over the batch, an uncaught
   // throw here would end that loop with the batch already taken out of the selection, and none
   // of its files would be uploaded. Routing it through registerHashJob instead turns it into an
-  // ordinary rejected hash promise, so it surfaces later as a normal "Error" row when uploadFile
-  // awaits it, the same as any other hash failure.
+  // ordinary rejected hash promise, so it shows as a normal "Error" row, the same as any other hash
+  // failure.
   let parts: FilePart[];
   try {
     parts = planParts(file.size);
@@ -240,7 +249,7 @@ function startHashing(file: File, row: FileRow, relativePath: string): HashJob {
     const error = e instanceof Error ? e : new Error(String(e));
     return registerHashJob(file, row, [], () => Promise.reject(error));
   }
-  return registerHashJob(file, row, parts, (signal) =>
+  return registerHashJob(file, row, parts, (signal, onStart) =>
     hashPool.hash(
       file,
       parts,
@@ -250,6 +259,7 @@ function startHashing(file: File, row: FileRow, relativePath: string): HashJob {
       },
       signal,
       checksumCacheKey({ relativePath, name: file.name, size: file.size, lastModified: file.lastModified }),
+      onStart,
     ),
   );
 }
@@ -257,9 +267,8 @@ function startHashing(file: File, row: FileRow, relativePath: string): HashJob {
 // Mock counterpart to startHashing(): animates the "Scanning" phase for a fake (or, in mock mode,
 // a genuinely dropped) file instead of running it through the real hash pool.
 function startMockHashing(file: File, row: FileRow): HashJob {
-  return registerHashJob(file, row, [], async (signal) => {
-    // Until the whole batch is counted, as the files share the speed of a paced preview.
-    await Promise.resolve();
+  return registerHashJob(file, row, [], async (signal, onStart) => {
+    onStart();
     await simulateProgress(file.size, mockDurationMs(file, "drive"), signal, (bytesDone) => {
       row.setProgress(Math.min(0.999, file.size > 0 ? bytesDone / file.size : 1));
       reportHashBytes(file, bytesDone, false);
@@ -301,7 +310,7 @@ const pacedPreview: { side: TransferSide; bytesPerSec: number } | null =
 function mockDurationMs(file: File, side: TransferSide): number {
   if (side === "network" && stalledUploadPreview) return Infinity;
   if (pacedPreview?.side !== side) return mockPhaseDurationMs(file.size);
-  // The files that are sent at the same time share the speed; every scan runs at once.
+  // The files that are sent at the same time share the speed; every mock scan runs at once.
   const sharedBy = side === "drive" ? totalFiles : Math.min(totalFiles, FILE_CONCURRENCY);
   return (file.size * sharedBy * 1000) / pacedPreview.bytesPerSec;
 }
@@ -359,13 +368,12 @@ let uploadDoneBytes = 0;
 // freeze where a cancel landed, but it is no longer work that is left.
 let hashBytesGivenUp = 0;
 let uploadBytesGivenUp = 0;
-// The size of the files that are not done with yet, and of the large ones among them.
-let pendingBytes = 0;
-let pendingLargeFileBytes = 0;
 let hashedFiles = 0;
 let totalFiles = 0;
 const counts: Record<UploadOutcome, number> = { done: 0, replaced: 0, error: 0, cancelled: 0, blocked: 0 };
 const lastHashBytes = new Map<File, number>();
+// How much of each file its scan really read. What a saved checksum spares counts as done above, but not here.
+const readBytes = new Map<File, number>();
 const lastUploadBytes = new Map<File, number>();
 let tickerRunning = false;
 
@@ -405,6 +413,7 @@ const slowTransfer = createSlowTransferMonitor();
 // Watch for the two things worth saying about an upload that takes hours; see LONG_UPLOAD.
 const stallWatch = createStallWatch();
 const longUploadNote = createLongUploadNote();
+let timeLeftEstimate = createTimeLeftEstimate(FILE_CONCURRENCY);
 
 function sampleRate(tracker: RateTracker, doneBytes: number): number {
   const now = performance.now();
@@ -447,7 +456,10 @@ function reportHashBytes(file: File, bytesDone: number, wasRead: boolean): void 
   const prev = lastHashBytes.get(file) ?? 0;
   hashDoneBytes += rounded - prev;
   // Bytes that were not read, such as those of a saved checksum, say nothing about the drive.
-  if (wasRead) slowTransfer.addBytes(performance.now(), "drive", rounded - prev, file.size);
+  if (wasRead) {
+    slowTransfer.addBytes(performance.now(), "drive", rounded - prev, file.size);
+    readBytes.set(file, (readBytes.get(file) ?? 0) + rounded - prev);
+  }
   lastHashBytes.set(file, rounded);
   scheduleProgressUpdate();
 }
@@ -462,8 +474,9 @@ function reportUploadBytes(file: File, bytesDone: number): void {
   // file may still report after that, which must not turn the rest of it into work that is left.
   if (lastUploadBytes.has(file) && prev === file.size) return;
   uploadDoneBytes += rounded - prev;
-  // The credit says nothing about how fast the transfer is.
-  if (rounded < file.size) {
+  // The credit says nothing about how fast the transfer is. By the bytes as they came, as those of a tiny
+  // file are rounded up to its full size.
+  if (bytesDone < file.size) {
     const now = performance.now();
     slowTransfer.addBytes(now, "network", rounded - prev, file.size);
     if (rounded > prev) stallWatch.sent(now);
@@ -631,16 +644,10 @@ function isUploadStalled(): boolean {
 }
 
 // Not so for a file that waits for the archive: to start, or, at 99.9%, to put it together and check
-// it. That can take a while in which nothing is sent. A first part that does not get through looks
-// the same as waiting to start, until its first attempt has failed.
+// it. That can take a while in which nothing is sent.
 function hasPartsToSend(file: File): boolean {
   const sent = lastUploadBytes.get(file);
   return sent !== undefined && sent < Math.round(file.size * 0.999);
-}
-
-function addPendingBytes(file: File, bytes: number): void {
-  pendingBytes += bytes;
-  if (file.size >= SLOW_TRANSFER.largeFileBytes) pendingLargeFileBytes += bytes;
 }
 
 function currentTimeLeft(): TimeLeft | null {
@@ -653,12 +660,11 @@ function currentTimeLeft(): TimeLeft | null {
       ? { seconds: bytesLeft / pacedPreview.bytesPerSec, isMinimum: pacedPreview.side === "drive" }
       : null;
   }
-  const mostlyLargeFiles = pendingLargeFileBytes >= pendingBytes * SLOW_TRANSFER.largeFileShare;
-  return batchTimeLeft(
-    drive.status !== "over",
-    slowTransfer.scanSecondsLeft(),
-    slowTransfer.uploadSecondsLeft(mostlyLargeFiles),
-  );
+  return timeLeftEstimate.timeLeft({
+    scan: slowTransfer.secondsLeft("drive"),
+    upload: slowTransfer.secondsLeft("network"),
+    uploadBytesPerSec: slowTransfer.bytesPerSec("network"),
+  });
 }
 
 function currentSlowTransfer(): SlowTransfer | null {
@@ -678,8 +684,8 @@ function phaseProgress(): Record<TransferSide, PhaseProgress> {
       bytesLeft: totalBytes - hashDoneBytes - hashBytesGivenUp,
     },
     network: {
-      // Every scan of a batch starts with it, but a file is only sent once its own scan is done, and
-      // with one upload at a time nothing is being sent between two files.
+      // A file is only sent once its own scan is done, and with one upload at a time nothing is being
+      // sent between two files.
       status: uploading ? "running" : scanning || uploadBatchActive() ? "waiting" : "over",
       bytesLeft: totalBytes - uploadDoneBytes - uploadBytesGivenUp,
     },
@@ -1609,7 +1615,7 @@ async function startUpload(): Promise<void> {
   // Captured while it is known to be set: only a Reset clears it, and this batch's last report is
   // built before that.
   const batchSessionStartedAt = sessionStartedAt;
-  const batch: { file: File; row: FileRow; path: string }[] = [];
+  const batch: { file: File; row: FileRow; path: string; relativePath: string }[] = [];
   for (const f of selectedBatch) {
     const row = rowByFile.get(f.file);
     if (!row) continue;
@@ -1625,12 +1631,12 @@ async function startUpload(): Promise<void> {
     sentTo.set(f.file, els.dandisetId.value);
     totalFiles++;
     totalBytes += f.file.size;
-    addPendingBytes(f.file, f.file.size);
-    // Hashing for the whole batch starts here, up front: the hash pool bounds concurrency
-    // itself, and the per-file upload queue below awaits each file's own job.
-    startHashing(f.file, row, f.relativePath);
-    batch.push({ file: f.file, row, path: f.path });
+    timeLeftEstimate.add(f.file.size, 1);
+    batch.push({ file: f.file, row, path: f.path, relativePath: f.relativePath });
   }
+  // Hashing for the whole batch starts here, up front: the hash pool takes the files one after
+  // another, and the per-file uploads below, in the same order, each await their own file's job.
+  for (const { file, row, relativePath } of sortForScan(batch)) startHashing(file, row, relativePath);
   // A batch can outlast the access token, so each of its requests asks for the one to use.
   const cfg: SessionConfig = { ...currentConfig(), currentToken };
   const seq = resetSeq;
@@ -1645,7 +1651,7 @@ async function startUpload(): Promise<void> {
   updateCancelAllVisibility();
   updateProgressSummary();
 
-  await runQueue(batch, FILE_CONCURRENCY, async ({ file, row, path }) => {
+  await runUploads(batch, FILE_CONCURRENCY, async ({ file, row, path }) => {
     // A Reset clicked mid-batch drops every file's hash job out from under this still-running
     // queue; treat a file resetUploader() already forgot about as a no-op rather than crashing.
     const job = hashJobs.get(file);
@@ -1661,38 +1667,49 @@ async function startUpload(): Promise<void> {
     if (!scanned) {
       // Given up when its scan ended; from here on the outcome below accounts for its bytes.
       uploadBytesGivenUp -= file.size;
-      addPendingBytes(file, file.size);
+      timeLeftEstimate.add(file.size, 1);
     } else if (!waitingUploads.delete(file)) {
       return; // a Cancel ended it while it waited for this turn
     }
     uploadingFiles.add(file);
     const uploadStart = startPhase();
     uploadStarts.set(file, uploadStart);
+    const timedUpload = timeLeftEstimate.start(performance.now(), file.size);
+    // Progress stops short of the full size until the archive has checked what was sent. So the step to
+    // the full size is a credit, and the only step for content that the archive already has.
+    let bytesSent = 0;
+    const onUploadProgress = (bytesDone: number) => {
+      if (bytesDone < file.size) {
+        bytesSent = bytesDone;
+        timedUpload.sent(performance.now(), bytesDone);
+      }
+      reportUploadBytes(file, bytesDone);
+    };
     let outcome: UploadOutcome;
     try {
       outcome = mockMode
-        ? await mockUploadFile(row, file, job, (bytesDone) => reportUploadBytes(file, bytesDone))
-        : await uploadFile(row, file, path, cfg, activeUploads, job, (bytesDone) => reportUploadBytes(file, bytesDone));
+        ? await mockUploadFile(row, file, job, onUploadProgress)
+        : await uploadFile(row, file, path, cfg, activeUploads, job, onUploadProgress);
     } finally {
       uploadStarts.delete(file);
       uploadingFiles.delete(file);
     }
     if (seq !== resetSeq) return;
-    addPendingBytes(file, -file.size);
+    timeLeftEstimate.add(file.size, -1);
     counts[outcome]++;
     const stats = fileStats.get(file);
     if (stats) {
       stats.status = outcome;
       if (outcome === "done" || outcome === "replaced") {
-        stats.upload = phaseStats(uploadStart, file.size);
+        timedUpload.done(performance.now());
+        if (bytesSent > 0) stats.upload = phaseStats(uploadStart, file.size);
       } else if (outcome === "cancelled") {
         // "blocked" and "error" both force-credit the progress bar to 100% (see uploadFile), so
         // lastUploadBytes can't distinguish real transfer from that forced credit for them — only
         // "cancelled" leaves it uncredited and therefore trustworthy. Stays null (its initial
         // value) when not a single byte made it out before the cancel.
-        const bytesDone = lastUploadBytes.get(file) ?? 0;
-        uploadBytesGivenUp += file.size - bytesDone;
-        if (bytesDone > 0) stats.upload = phaseStats(uploadStart, bytesDone);
+        uploadBytesGivenUp += file.size - (lastUploadBytes.get(file) ?? 0);
+        if (bytesSent > 0) stats.upload = phaseStats(uploadStart, bytesSent);
       }
     }
     if (outcome === "error") reporter.fileErrored();
@@ -1724,6 +1741,7 @@ function resetUploader(): void {
   hashJobs.clear();
   waitingUploads.clear();
   lastHashBytes.clear();
+  readBytes.clear();
   lastUploadBytes.clear();
   fileStats.clear();
   sentTo.clear();
@@ -1750,8 +1768,6 @@ function resetUploader(): void {
   uploadDoneBytes = 0;
   hashBytesGivenUp = 0;
   uploadBytesGivenUp = 0;
-  pendingBytes = 0;
-  pendingLargeFileBytes = 0;
   hashedFiles = 0;
   counts.done = 0;
   counts.replaced = 0;
@@ -1766,6 +1782,7 @@ function resetUploader(): void {
     tracker.firstProgressTime = null;
   }
   slowTransfer.reset();
+  timeLeftEstimate = createTimeLeftEstimate(FILE_CONCURRENCY);
   stallWatch.reset();
   longUploadNote.update(null);
 
@@ -1941,7 +1958,7 @@ els.cancelAllBtn.addEventListener("click", () => {
     row.setBadge("Cancelled", "warn");
     counts.cancelled++;
     uploadBytesGivenUp += file.size;
-    addPendingBytes(file, -file.size);
+    timeLeftEstimate.add(file.size, -1);
     fileStats.get(file)!.status = "cancelled";
   }
   waitingUploads.clear();

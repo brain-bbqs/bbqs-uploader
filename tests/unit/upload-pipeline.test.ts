@@ -57,7 +57,8 @@ describe("uploadBlob", () => {
     const result = await uploadBlob(cfg, file, etag, parts, (f) => progress.push(f));
 
     expect(result).toEqual({ blobId: "b1", reused: false });
-    expect(progress[progress.length - 1]).toBe(1);
+    // The first one tells that the requests before the bytes are done.
+    expect(progress).toEqual([0, 0.999, 0.999, 1]);
     // The completed parts echo S3's etags back to the completion endpoint.
     const completeCall = apiFetchMock.mock.calls.find(([, path]) => path === "/uploads/u1/complete/")!;
     expect(completeCall[2]).toEqual({

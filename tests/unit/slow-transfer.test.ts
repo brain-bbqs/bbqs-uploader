@@ -11,7 +11,7 @@ import {
 const MB = 1_000_000;
 const GB = 1000 * MB;
 const LARGE_FILE = 200 * GB;
-const SMALL_FILE = 10 * MB;
+const SMALL_FILE = 9 * MB;
 // So much left that only the tests that set it apart run into the one-hour rule.
 const PLENTY = 100_000 * GB;
 
@@ -377,6 +377,70 @@ describe("createSlowTransferMonitor", () => {
     });
   });
 
+  it("does not count the time of small files against the large one after them", () => {
+    const batch = startBatch();
+    batch.run(50, { drive: { bytesPerSec: 1 * MB, fileSize: SMALL_FILE } });
+    expect(batch.run(120, { drive: { bytesPerSec: 200 * MB } }).every((slow) => slow === null)).toBe(true);
+  });
+
+  describe("with a scan that is slow because of the upload next to it", () => {
+    const drive = { bytesPerSec: 55 * MB, bytesLeft: 900 * GB };
+    const upload = { bytesPerSec: 45 * MB, bytesLeft: 1000 * GB };
+
+    it("does not blame the drive while the upload takes longer, as a faster one would not help", () => {
+      expect(
+        startBatch()
+          .run(600, { drive, network: upload })
+          .every((slow) => slow === null),
+      ).toBe(true);
+    });
+
+    it("leaves the cause open when the drive is slow even for the two together", () => {
+      const batch = startBatch();
+      const slowDrive = { bytesPerSec: 30 * MB, bytesLeft: 900 * GB };
+      const next = (bytesPerSec: number) => batch.run(600, { drive: slowDrive, network: { ...upload, bytesPerSec } });
+      const said = next(20 * MB).at(-1)!;
+      expect(said).toMatchObject({ side: "network", driveRuledOut: false });
+      expect(said.bytesPerSec / MB).toBeCloseTo(20, 0);
+      // Once shown, it takes clearly more to end that.
+      expect(next(40 * MB).at(-1)).toMatchObject({ side: "network" });
+      expect(next(80 * MB).at(-1)).not.toMatchObject({ side: "network" });
+    });
+
+    it("does blame it when the upload would be done first", () => {
+      const network = { ...upload, bytesLeft: 700 * GB };
+      expect(startBatch().run(61, { drive, network }).at(-1)).toMatchObject({ side: "drive" });
+    });
+
+    it("waits for the speed of an upload that has just started", () => {
+      const batch = startBatch();
+      batch.run(300, { drive: { ...drive, bytesPerSec: 100 * MB } });
+      expect(batch.run(600, { drive, network: upload }).every((slow) => slow === null)).toBe(true);
+    });
+
+    it("blames a drive that is slow even for both while only small files are sent next to it", () => {
+      const batch = startBatch();
+      const smallFiles = { bytesPerSec: 0.1 * MB, bytesLeft: 900 * GB, fileSize: 100_000 };
+      const next = (bytesPerSec: number) => batch.run(600, { drive: { ...drive, bytesPerSec }, network: smallFiles });
+      const said = next(30 * MB);
+      expect(said.slice(0, 120).every((slow) => slow === null)).toBe(true);
+      expect(said.at(-1)).toMatchObject({ side: "drive" });
+    });
+
+    it("does not blame it next to smaller files either when the two together read enough", () => {
+      const batch = startBatch();
+      const said = batch.run(600, { drive, network: { ...upload, fileSize: 8 * MB } });
+      expect(said.every((slow) => slow === null)).toBe(true);
+    });
+
+    it("keeps blaming the drive until the upload clearly takes longer", () => {
+      const batch = startBatch();
+      batch.run(61, { drive });
+      expect(batch.run(61, { drive, network: upload }).at(-1)).toMatchObject({ side: "drive" });
+      expect(batch.run(2, { drive, network: { ...upload, bytesLeft: 1500 * GB } }).at(-1)).toBeNull();
+    });
+  });
+
   describe("with both sides slow", () => {
     it("names the one with the longer time left", () => {
       const drive = { bytesPerSec: 30 * MB, bytesLeft: 1000 * GB };
@@ -384,6 +448,15 @@ describe("createSlowTransferMonitor", () => {
       expect(startBatch().run(61, { drive, network: slowNetwork }).at(-1)).toMatchObject({ side: "network" });
       const littleToSend = { bytesPerSec: 4 * MB, bytesLeft: 20 * GB };
       expect(startBatch().run(61, { drive, network: littleToSend }).at(-1)).toMatchObject({ side: "drive" });
+    });
+
+    it("does not move to an upload for one slow minute, in which it may only have waited for the scan", () => {
+      const batch = startBatch();
+      const drive = { bytesPerSec: 30 * MB, bytesLeft: 1000 * GB };
+      const upload = (bytesPerSec: number) => ({ bytesPerSec, bytesLeft: 1000 * GB });
+      batch.run(1200, { drive, network: upload(40 * MB) });
+      const said = batch.run(90, { drive, network: upload(5 * MB) });
+      expect(said.map((slow) => slow?.side)).toEqual(said.map(() => "drive"));
     });
 
     it("moves to the other side only once that one clearly takes longer", () => {
@@ -414,110 +487,114 @@ describe("slowTransferMessage", () => {
   });
 });
 
-describe("secondsLeft", () => {
-  const over = { status: "over", bytesLeft: 0 } as const;
-
-  it("follows the average speed, slow or not, and what is left even while nothing moves", () => {
-    const monitor = createSlowTransferMonitor();
-    const check = (now: number, bytesLeft: number) =>
-      monitor.check(now, { drive: over, network: { status: "running", bytesLeft } });
-    check(0, 1000e9);
-    for (let second = 1; second <= 59; second++) {
-      monitor.addBytes(second * 1000, "network", 50e6, 1000e9);
-      check(second * 1000, 1000e9);
-    }
-    expect(monitor.uploadSecondsLeft(false)).toBeNull();
-    monitor.addBytes(60_000, "network", 50e6, 1000e9);
-    expect(check(60_000, 1000e9)).toBeNull();
-    expect(monitor.uploadSecondsLeft(false)).toBeCloseTo(20_000);
-    expect(monitor.scanSecondsLeft()).toBeNull();
-
-    // The archive already had the next file.
-    check(600_000, 500e9);
-    expect(monitor.uploadSecondsLeft(false)).toBeCloseTo(10_000);
-    monitor.check(601_000, { drive: over, network: over });
-    expect(monitor.uploadSecondsLeft(false)).toBeNull();
-  });
-
-  /** Sends at a steady speed for some minutes, with 1 TB left all the time. */
-  function startSending() {
+describe("the time left", () => {
+  /** One side alone, with 1 TB left all the time if nothing else is given. */
+  function startSide(side: TransferSide) {
     const monitor = createSlowTransferMonitor();
     let now = 0;
-    const check = () => monitor.check(now, { drive: over, network: { status: "running", bytesLeft: 1000e9 } });
+    const check = (bytesLeft = 1000 * GB) =>
+      monitor.check(now, { drive: OVER, network: OVER, [side]: { status: "running", bytesLeft } });
     check();
-    const sendFor = (minutes: number, bytesPerSec: number, fileSize: number) => {
-      for (let second = 0; second < minutes * 60; second++) {
-        now += 1000;
-        monitor.addBytes(now, "network", bytesPerSec, fileSize);
-        check();
-      }
+    return {
+      check,
+      over: () => monitor.check(now, { drive: OVER, network: OVER }),
+      reset: () => monitor.reset(),
+      skip: (seconds: number) => (now += seconds * 1000),
+      /** Moves files of these sizes at the same time, each at its steady speed, a step a second. */
+      run(seconds: number, ...files: { bytesPerSec: number; fileSize: number }[]): void {
+        for (let second = 0; second < seconds; second++) {
+          now += 1000;
+          for (const { bytesPerSec, fileSize } of files) monitor.addBytes(now, side, bytesPerSec, fileSize);
+          check();
+        }
+      },
+      left: () => monitor.secondsLeft(side),
+      speed: () => monitor.bytesPerSec(side),
     };
-    return { monitor, sendFor };
   }
+  const large = (bytesPerSec: number) => ({ bytesPerSec, fileSize: LARGE_FILE });
+  const small = (bytesPerSec: number, fileSize = 100_000) => ({ bytesPerSec, fileSize });
+
+  it("follows the average speed, slow or not, and what is left even while nothing moves", () => {
+    const { run, check, skip, over, left } = startSide("network");
+    run(60, large(50 * MB));
+    expect(left()).toBeNull();
+    run(1, large(50 * MB));
+    expect(left()).toBeCloseTo(20_000, -3);
+    // The archive already had the next file.
+    const before = left()!;
+    skip(540);
+    check(500 * GB);
+    expect(left()).toBeCloseTo(before / 2);
+    over();
+    expect(left()).toBeNull();
+  });
 
   it("hardly follows a slow minute, but does follow a lasting change of speed, up or down", () => {
-    const { monitor, sendFor } = startSending();
-    sendFor(120, 50e6, 1000e9);
-    expect(monitor.uploadSecondsLeft(true)).toBeCloseTo(20_000);
-    sendFor(1, 1e6, 1000e9);
-    expect(monitor.uploadSecondsLeft(true)).toBeLessThan(23_000);
-    sendFor(30, 5e6, 1000e9);
-    expect(monitor.uploadSecondsLeft(true)).toBeGreaterThan(130_000);
-    sendFor(30, 50e6, 1000e9);
-    expect(monitor.uploadSecondsLeft(true)).toBeLessThan(23_000);
+    const { run, left } = startSide("network");
+    run(2 * 3600, large(50 * MB));
+    expect(left()).toBeCloseTo(20_000, -1);
+    run(60, large(1 * MB));
+    expect(left()).toBeLessThan(23_000);
+    run(1800, large(5 * MB));
+    expect(left()).toBeGreaterThan(130_000);
+    run(1800, large(50 * MB));
+    expect(left()).toBeLessThan(23_000);
   });
 
   it("averages the whole scan, which an upload next to it slows down for a while", () => {
-    const monitor = createSlowTransferMonitor();
-    const read = (from: number, to: number, bytesPerSec: number, fileSize = 1000e9) => {
-      for (let second = from; second < to; second++) {
-        if (second > 0) monitor.addBytes(second * 1000, "drive", bytesPerSec, fileSize);
-        monitor.check(second * 1000, {
-          drive: { status: "running", bytesLeft: 1000e9 },
-          network: { status: "waiting", bytesLeft: 1000e9 },
-        });
-      }
-    };
-    read(0, 3601, 100e6);
-    read(3601, 7201, 20e6);
-    expect(monitor.scanSecondsLeft()).toBeCloseTo(1000e9 / 60e6);
-
-    // Small files that are read faster make the least time shorter; slower ones do not make it longer.
-    read(7201, 10801, 180e6, 1e6);
-    expect(monitor.scanSecondsLeft()).toBeCloseTo(1000e9 / 100e6);
-    monitor.reset();
-    read(0, 3601, 1e6, 1e6);
-    read(3601, 7201, 100e6);
-    expect(monitor.scanSecondsLeft()).toBeCloseTo(1000e9 / 100e6);
+    const { run, left } = startSide("drive");
+    run(3600, large(100 * MB));
+    run(3600, large(20 * MB));
+    expect(left()).toBeCloseTo((1000 * GB) / (60 * MB), -1);
   });
 
-  it("does not take a scan that takes turns with many small files for a slow one", () => {
-    const monitor = createSlowTransferMonitor();
-    for (let second = 0; second <= 600; second++) {
-      if (second > 0) {
-        monitor.addBytes(second * 1000, "drive", 95e6, 10e6);
-        monitor.addBytes(second * 1000, "drive", 5e6, 20e9);
-      }
-      monitor.check(second * 1000, {
-        drive: { status: "running", bytesLeft: 1000e9 },
-        network: { status: "waiting", bytesLeft: 1000e9 },
-      });
+  it("is known once a file that is not small has been moving for a minute, whatever small ones took", () => {
+    const { run, left, reset } = startSide("drive");
+    run(50, small(1 * MB));
+    run(60, large(200 * MB));
+    expect(left()).toBeNull();
+    run(1, large(200 * MB));
+    expect(left()).toBeCloseTo(5000, -3);
+    const before = left();
+    run(1800, small(1 * MB));
+    expect(left()).toBe(before);
+    reset();
+    expect(left()).toBeNull();
+  });
+
+  it("does not take a large file for slow while small ones share the drive or the connection with it", () => {
+    const { run, left } = startSide("network");
+    run(600, small(95 * MB), large(5 * MB));
+    expect(left()).toBeCloseTo(10_000, -2);
+  });
+
+  it("goes by files whose size sets their time: for the upload the large ones, for the scan all but the small", () => {
+    const { smallFileBytes, largeFileBytes } = SLOW_TRANSFER;
+    for (const [side, limit] of [
+      ["drive", smallFileBytes],
+      ["network", largeFileBytes],
+    ] as const) {
+      const { run, left, speed } = startSide(side);
+      run(120, small(1 * MB, limit - 1));
+      expect(left()).toBeNull();
+      expect(speed()! / MB).toBeCloseTo(1, 1);
+      run(120, small(1 * MB, limit));
+      expect(left()).not.toBeNull();
     }
-    expect(monitor.scanSecondsLeft()).toBeCloseTo(10_000);
   });
 
-  it("can leave out small files, before the large ones and between them", () => {
-    const { monitor, sendFor } = startSending();
-    sendFor(30, 1e6, 1e6);
-    expect(monitor.uploadSecondsLeft(true)).toBeNull();
-    expect(monitor.uploadSecondsLeft(false)).toBeCloseTo(1_000_000);
-    sendFor(2, 50e6, 1000e9);
-    expect(monitor.uploadSecondsLeft(true)).toBeCloseTo(20_000, -3);
-    const before = monitor.uploadSecondsLeft(true);
-    sendFor(30, 1e6, 1e6);
-    expect(monitor.uploadSecondsLeft(true)).toBe(before);
-
-    monitor.reset();
-    expect(monitor.uploadSecondsLeft(false)).toBeNull();
+  it("does not count the time in which an upload waits for the scan", () => {
+    const monitor = createSlowTransferMonitor();
+    const progress = (status: "running" | "waiting") =>
+      ({ drive: OVER, network: { status, bytesLeft: 1000 * GB } }) as const;
+    // In turns, five seconds of sending and five of waiting.
+    for (let second = 0; second < 300; second++) {
+      const isRunning = second % 10 < 5;
+      if (isRunning) monitor.addBytes(second * 1000, "network", 50 * MB, LARGE_FILE);
+      monitor.check(second * 1000, progress(isRunning && second % 10 < 4 ? "running" : "waiting"));
+    }
+    // By the clock it would take twice as long.
+    expect(monitor.secondsLeft("network")).toBeLessThan(20_000);
   });
 });

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // Boots src/main.ts with "?test&mock_upload=1" and a simulateProgress stub that reports partial
 // progress then fails for any real-sized file, while zero-byte files sail through instantly.
-// Covers the non-abort failure paths of the mock pipeline (a failed scan hides its badge, a
-// failed upload marks the row Error) and the zero-size progress fractions.
+// Covers the non-abort failure paths of the mock pipeline (a failed scan, like a failed upload, marks
+// the row Error) and the zero-size progress fractions.
 import "fake-indexeddb/auto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { bootMain, el, fakeFolderFile, pickFolder } from "./helpers/mainHarness";
@@ -33,8 +33,7 @@ beforeAll(async () => {
       onProgress(0);
       return;
     }
-    // Wait a beat so the hash job is fully registered before its first progress tick lands —
-    // that tick must be recorded, so the failed scan still reports the rate it achieved.
+    // Wait a beat so the hash job is fully registered before its first progress tick lands.
     await new Promise((r) => setTimeout(r, 0));
     onProgress(Math.round(totalBytes / 2));
     throw new Error("simulated pipe burst");
@@ -46,7 +45,7 @@ beforeAll(async () => {
 });
 
 describe("mock pipeline failures", () => {
-  it("hides a failed scan's badge and marks the failed upload as an Error", async () => {
+  it("marks a file whose scan failed as an Error", async () => {
     // A zero-byte real pick joins the injected fake file; mock mode simulates both.
     pickFolder([fakeFolderFile("empty.bin", "extra/empty.bin", 0)]);
     await vi.waitFor(() => {

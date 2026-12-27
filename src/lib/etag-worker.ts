@@ -21,6 +21,8 @@ export interface HashPool {
     onProgress: HashProgress,
     signal?: AbortSignal,
     cacheKey?: string,
+    /** Called once, when the file's turn comes: a worker is about to get the first part of it. */
+    onStart?: () => void,
   ): Promise<string>;
 }
 
@@ -29,8 +31,8 @@ interface HashJobState {
   file: File;
   parts: FilePart[];
   /** Parts still needing a worker — all of `parts` on a cache miss, only the misses on a partial
-   * hit, or the single verification part on a full hit. */
-  queue: FilePart[];
+   * hit, or the single verification part on a full hit. Null while the cache is still asked. */
+  queue: FilePart[] | null;
   nextQueued: number;
   partDigests: Uint8Array;
   partsDone: number;
@@ -40,6 +42,8 @@ interface HashJobState {
    * still matches the file's content, and the cached digest it must reproduce. */
   verify?: { part: FilePart; expected: Uint8Array };
   onProgress: HashProgress;
+  /** Unset once it was called. */
+  onStart?: () => void;
   settled: boolean;
   resolve: (etag: string) => void;
   reject: (err: unknown) => void;
@@ -69,10 +73,10 @@ function digestsEqual(a: Uint8Array, b: Uint8Array): boolean {
 /**
  * A fixed-size pool of stateless part-hashing workers shared by every file being hashed. Parts
  * are independent (the etag is md5-of-part-md5s), so a single large file's parts fan out across
- * the whole pool instead of serializing on one worker. The queue is drained round-robin across
- * active files, so a newly added file gets its first part serviced as soon as any worker frees
- * up rather than waiting behind another file's remaining parts. Worker count is bounded by the
- * pool size in all cases; workers are spawned lazily and reused indefinitely.
+ * the whole pool instead of serializing on one worker. Files are hashed one after another in the
+ * order they were added: the next one gets a worker once every part of those before it has one. So
+ * the first file is done, and can be uploaded, long before the last one is read. Worker count is
+ * bounded by the pool size in all cases; workers are spawned lazily and reused indefinitely.
  *
  * With a cache, each job first loads any part digests persisted for the same
  * path+name+size+mtime and only queues the misses, and completed digests are written back
@@ -86,21 +90,9 @@ export function createHashPool(size: number, cache?: ChecksumCache): HashPool {
   const workers: Worker[] = [];
   const idle: Worker[] = [];
   const inFlight = new Map<number, InFlightPart>();
-  // Unsettled jobs, in insertion order; claimNext cycles over this list starting at rrIndex.
+  // Unsettled jobs, in insertion order.
   const jobs: HashJobState[] = [];
-  let rrIndex = 0;
   let nextRequestId = 0;
-
-  function claimNext(): { job: HashJobState; part: FilePart } | null {
-    for (let i = 0; i < jobs.length; i++) {
-      const job = jobs[(rrIndex + i) % jobs.length];
-      if (job.nextQueued < job.queue.length) {
-        rrIndex = ((rrIndex + i) % jobs.length) + 1;
-        return { job, part: job.queue[job.nextQueued++] };
-      }
-    }
-    return null;
-  }
 
   function takeWorker(): Worker | null {
     const existing = idle.pop();
@@ -113,13 +105,17 @@ export function createHashPool(size: number, cache?: ChecksumCache): HashPool {
     return null;
   }
 
-  /** Hands queued parts to idle (or newly spawned) workers until one of the two runs out. */
+  /** Hands queued parts to idle (or newly spawned) workers until one of the two runs out. A file that
+   * is still looked up in the cache holds up those behind it, or they would start and then wait for it. */
   function pump(): void {
     for (;;) {
-      if (!jobs.some((job) => job.nextQueued < job.queue.length)) return;
+      const job = jobs.find((j) => !j.queue || j.nextQueued < j.queue.length);
+      if (!job?.queue) return;
       const worker = takeWorker();
       if (!worker) return;
-      const { job, part } = claimNext()!;
+      job.onStart?.();
+      job.onStart = undefined;
+      const part = job.queue[job.nextQueued++];
       const requestId = nextRequestId++;
       inFlight.set(requestId, { job, part, worker, lastBytes: 0 });
       worker.postMessage({ type: "hash-part", requestId, file: job.file, part } satisfies HashWorkerRequest);
@@ -128,8 +124,7 @@ export function createHashPool(size: number, cache?: ChecksumCache): HashPool {
 
   function settle(job: HashJobState, error: unknown): void {
     job.settled = true;
-    // Drop the job's unclaimed parts and its round-robin slot.
-    job.nextQueued = job.queue.length;
+    // Drop the job and its unclaimed parts.
     const index = jobs.indexOf(job);
     if (index !== -1) jobs.splice(index, 1);
     job.removeAbortListener();
@@ -146,10 +141,13 @@ export function createHashPool(size: number, cache?: ChecksumCache): HashPool {
     }
   }
 
-  /** Applies a cached lookup to a just-created job and enqueues it: cached parts count as
-   * already done, and a fully cached file queues one verification part instead of zero. */
+  /** Applies a cached lookup to a job and queues its parts: cached ones count as already done, and
+   * a fully cached file queues one verification part instead of zero. */
   function startJob(job: HashJobState, cached: { digests: Uint8Array; present: boolean[] } | null): void {
-    if (job.settled) return; // aborted while the cache lookup was in flight
+    if (job.settled) {
+      pump(); // aborted while the cache lookup was in flight, which held up the files behind it
+      return;
+    }
     if (cached) {
       const missing: FilePart[] = [];
       for (let i = 0; i < job.parts.length; i++) {
@@ -173,8 +171,9 @@ export function createHashPool(size: number, cache?: ChecksumCache): HashPool {
         job.queue = missing;
       }
       if (job.bytesDone > 0) job.onProgress(job.bytesDone / job.file.size, false);
+    } else {
+      job.queue = job.parts;
     }
-    jobs.push(job);
     pump();
   }
 
@@ -231,7 +230,7 @@ export function createHashPool(size: number, cache?: ChecksumCache): HashPool {
   }
 
   return {
-    hash(file, parts, onProgress, signal, cacheKey) {
+    hash(file, parts, onProgress, signal, cacheKey, onStart) {
       return new Promise<string>((resolve, reject) => {
         if (signal?.aborted) {
           reject(new DOMException("Upload cancelled.", "AbortError"));
@@ -240,13 +239,14 @@ export function createHashPool(size: number, cache?: ChecksumCache): HashPool {
         const job: HashJobState = {
           file,
           parts,
-          queue: parts,
+          queue: null,
           nextQueued: 0,
           partDigests: new Uint8Array(parts.length * 16),
           partsDone: 0,
           bytesDone: 0,
           cacheKey: cache ? cacheKey : undefined,
           onProgress,
+          onStart,
           settled: false,
           resolve,
           reject,
@@ -257,6 +257,8 @@ export function createHashPool(size: number, cache?: ChecksumCache): HashPool {
           job.removeAbortListener = () => signal.removeEventListener("abort", onAbort);
           signal.addEventListener("abort", onAbort, { once: true });
         }
+        // Before the cache answers, so that the files keep their order however long that takes.
+        jobs.push(job);
         if (cache && cacheKey) {
           cache.get(cacheKey, parts).then(
             (cached) => startJob(job, cached),
