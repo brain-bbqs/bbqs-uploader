@@ -1,7 +1,9 @@
 import { test, expect, type Route } from "@playwright/test";
 import { API, seedSignedIn } from "./helpers/auth";
-import { mockUploadApi, S3 } from "./helpers/api-mock";
+import { mockUploadApi, S3, S3_PART_HEADERS } from "./helpers/api-mock";
 import { dropFile } from "./helpers/drop";
+import { FIRST_REPORT_MS } from "../../src/lib/batch-reporter";
+import type { TransferReport } from "../../src/lib/transfer-report";
 
 test("full upload pipeline against a mocked DANDI API", async ({ page }) => {
   const createdAssets: unknown[] = [];
@@ -150,4 +152,82 @@ test("replaces via the server digest fast-path (409) without re-transferring byt
   ]);
   expect(assetCreated).toBe(false);
   expect(bytesUploaded).toBe(false);
+});
+
+/** Each file's status in a report, by name: the order follows the picked folder's own listing. */
+function statuses(report: TransferReport): Record<string, string> {
+  return Object.fromEntries(report.files.map((f) => [f.path.replace("sourcedata/raw/dataset/", ""), f.status]));
+}
+
+test("a batch with a failed file and one still uploading posts a report before it ends, and replaces it at the end", async ({
+  page,
+}) => {
+  /** Every registration of the report asset: how, where, and the report itself. */
+  const registered: { method: string; path: string; report: TransferReport }[] = [];
+  let reportBody = "";
+  let slowFileReached = () => {};
+  const slowFileUploading = new Promise<void>((resolve) => (slowFileReached = resolve));
+  let releaseSlowFile = () => {};
+  const slowFileReleased = new Promise<void>((resolve) => (releaseSlowFile = resolve));
+
+  await page.clock.install();
+  await mockUploadApi(page);
+  // bad.mp4 (16 B) is refused outright, slow.mp4 (32 B) waits at the storage end, and anything else
+  // is the report.
+  await page.route(`${API}/uploads/initialize/`, (route: Route) => {
+    const { contentSize } = route.request().postDataJSON() as { contentSize: number };
+    if (contentSize === 16) return route.fulfill({ status: 500, body: "no" });
+    const target = contentSize === 32 ? "slow-file" : "report";
+    const part = { part_number: 1, size: contentSize, upload_url: `${S3}/${target}` };
+    return route.fulfill({ json: { upload_id: "upload-1", parts: [part] } });
+  });
+  await page.route(`${S3}/slow-file`, async (route: Route) => {
+    slowFileReached();
+    await slowFileReleased;
+    await route.fulfill({ status: 200, headers: S3_PART_HEADERS, body: "" });
+  });
+  await page.route(`${S3}/report`, (route: Route) => {
+    reportBody = route.request().postData() ?? "";
+    return route.fulfill({ status: 200, headers: S3_PART_HEADERS, body: "" });
+  });
+  await page.route(`${API}/dandisets/000123/versions/draft/assets/?path=*`, (route: Route) => {
+    const path = new URL(route.request().url()).searchParams.get("path");
+    const known = registered.some((r) => r.path === path);
+    return route.fulfill({ json: { results: known ? [{ asset_id: "report-1", path }] : [], next: null } });
+  });
+  for (const assetUrl of ["", "report-1/"]) {
+    await page.route(`${API}/dandisets/000123/versions/draft/assets/${assetUrl}`, (route: Route) => {
+      const { path } = (route.request().postDataJSON() as { metadata: { path: string } }).metadata;
+      if (path.includes(".transfer")) {
+        registered.push({ method: route.request().method(), path, report: JSON.parse(reportBody) as TransferReport });
+      }
+      return route.fulfill({ json: { asset_id: "report-1", path } });
+    });
+  }
+
+  await seedSignedIn(page);
+  await page.goto("/");
+  await expect(page.locator("#dandiset-single")).toBeVisible();
+  await dropFile(page, [
+    { name: "bad.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(16) },
+    { name: "slow.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(32) },
+  ]);
+  await page.locator("#upload-all-btn").click();
+  await expect(page.locator("#progress-footer-left")).toHaveText("1 error");
+  // By now its scan is over, so nothing changes from here to its release and one report covers it all.
+  await slowFileUploading;
+
+  await page.clock.fastForward(FIRST_REPORT_MS);
+  await expect.poll(() => registered.length).toBe(1);
+  await expect(page.locator("#cancel-all-btn")).toBeVisible();
+  expect(registered[0].method).toBe("POST");
+  expect(registered[0].path).toMatch(/^sourcedata\/raw\/\.transfer\/transfer-[\dTZ-]+\.json$/);
+  expect(statuses(registered[0].report)).toEqual({ "bad.mp4": "error", "slow.mp4": "pending" });
+
+  releaseSlowFile();
+  await expect(page.locator("#progress-footer-left")).toHaveText("1 done, 1 error");
+  await expect.poll(() => registered.length).toBe(2);
+  expect(registered[1].method).toBe("PUT");
+  expect(registered[1].path).toBe(registered[0].path);
+  expect(statuses(registered[1].report)).toEqual({ "bad.mp4": "error", "slow.mp4": "done" });
 });
