@@ -765,12 +765,12 @@
   flex: 1 1 14rem;
 }
 
-/* Above the bars, as it is the one thing to know before leaving the computer alone. */
+/* A box, as it is the one thing to know before leaving the computer alone. */
 .long-upload-note {
   display: flex;
   align-items: center;
   gap: 0.7rem;
-  margin-bottom: 0.9rem;
+  margin-top: 0.9rem;
   padding: 0.7rem 0.8rem;
   border: 1px solid var(--accent);
   border-radius: 10px;

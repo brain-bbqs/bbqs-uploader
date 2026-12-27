@@ -32,9 +32,9 @@ for (const { theme, width, param } of [
     } else {
       await expect(note.locator("strong")).toHaveText("About 2 hours left", { timeout: 30000 });
       await expect(note).toContainText("Keep this tab open and your computer awake.");
-      // Above the bars, whose own figures go with it.
-      const scanBar = page.getByRole("progressbar", { name: "Scanning progress" });
-      expect((await note.boundingBox())!.y).toBeLessThan((await scanBar.boundingBox())!.y);
+      // Below the bars, whose own figures go with it.
+      const uploadBar = page.getByRole("progressbar", { name: "Upload progress" });
+      expect((await note.boundingBox())!.y).toBeGreaterThan((await uploadBar.boundingBox())!.y);
       await expect(page.locator("#progress-upload-rate")).toHaveText("15 MB/s", { timeout: 30000 });
       await expect(page.locator("#progress-upload-pct")).toHaveText("0%");
       await expect(page.locator("#slow-transfer-hint")).toBeHidden();

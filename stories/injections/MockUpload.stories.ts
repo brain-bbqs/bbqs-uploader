@@ -100,8 +100,6 @@ interface UploadState {
   rate: string;
   eta: string;
   hint?: string;
-  /** What the note above the bars says is left. */
-  timeLeft?: string;
 }
 
 function midTransfer(): UploadState {
@@ -115,17 +113,17 @@ function slowTransfer(): UploadState {
     entries: localFolderFixture().slice(2, 8),
     rate: `${humanSize(slow.bytesPerSec)}/s`,
     eta: "~8 hours 8 minutes",
-    timeLeft: "About 8 hours left",
     hint: `
       <div class="slow-transfer-hint">
         <span>${slowTransferMessage(slow)}</span>
         <button type="button" class="mini-btn">See tips</button>
       </div>
+      ${longUploadNoteMarkup("About 8 hours left")}
     `,
   };
 }
 
-function buildMockUploadPanel({ entries, rate, eta, hint, timeLeft }: UploadState): HTMLElement {
+function buildMockUploadPanel({ entries, rate, eta, hint }: UploadState): HTMLElement {
   const wrap = document.createElement("section");
   wrap.className = "card";
 
@@ -133,7 +131,6 @@ function buildMockUploadPanel({ entries, rate, eta, hint, timeLeft }: UploadStat
 
   wrap.innerHTML = `
     <div class="progress-summary">
-      ${timeLeft ? longUploadNoteMarkup(timeLeft) : ""}
       ${progressPhaseMarkup({
         kind: "scan",
         label: "Scanning",
