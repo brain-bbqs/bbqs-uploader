@@ -5,7 +5,12 @@
 import "fake-indexeddb/auto";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { bootMain, el, fakeFolderFile, pickFolder } from "./helpers/mainHarness";
-import { fetchArchiveUser, fetchDraftMetadata, listIncomingDandisets } from "@brain-bbqs/ember-client";
+import {
+  fetchArchiveUser,
+  fetchDraftMetadata,
+  listIncomingDandisets,
+  type OAuthTokenSet,
+} from "@brain-bbqs/ember-client";
 import { FIRST_REPORT_MS } from "../../src/lib/batch-reporter";
 import { ensureFreshToken, handleRedirectCallback } from "../../src/lib/oauth";
 import { listRemoteFiles } from "../../src/lib/remote-listing";
@@ -28,13 +33,18 @@ vi.mock("../../src/lib/transfer-report", async (importOriginal) => ({
   uploadTransferReport: vi.fn(),
 }));
 
+const SEEDED_TOKENS: OAuthTokenSet = {
+  accessToken: "seeded-access",
+  refreshToken: "seeded-refresh",
+  expiresAt: Number.MAX_SAFE_INTEGER,
+};
+
 beforeAll(async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(() => Promise.reject(new Error("network disabled in test"))),
   );
-  const oauth = { accessToken: "access", refreshToken: "refresh", expiresAt: Number.MAX_SAFE_INTEGER };
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ dandisetId: "000123", oauth }));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ dandisetId: "000123", oauth: SEEDED_TOKENS }));
   vi.mocked(handleRedirectCallback).mockResolvedValue(null);
   vi.mocked(ensureFreshToken).mockImplementation((current) => Promise.resolve(current));
   vi.mocked(fetchArchiveUser).mockResolvedValue(null);
