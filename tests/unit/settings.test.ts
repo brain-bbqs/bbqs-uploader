@@ -2,14 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { throwingStorage } from "@brain-bbqs/test-utils/vitest";
 import type { OAuthTokenSet } from "@brain-bbqs/ember-client";
-import {
-  settingsStore,
-  loadSpeedTipsCollapsed,
-  saveSpeedTipsCollapsed,
-  STORAGE_KEY,
-  THEME_KEY,
-  SPEED_TIPS_COLLAPSED_KEY,
-} from "../../src/lib/settings";
+import { settingsStore, STORAGE_KEY, THEME_KEY } from "../../src/lib/settings";
 
 describe("theme preference storage", () => {
   it("keeps the key browsers already hold their light/dark choice under", () => {
@@ -75,19 +68,6 @@ describe("settings storage", () => {
   });
 });
 
-describe("speed tips collapsed storage", () => {
-  beforeEach(() => localStorage.clear());
-
-  it("defaults to expanded and round-trips a minimized state", () => {
-    expect(loadSpeedTipsCollapsed()).toBe(false);
-    saveSpeedTipsCollapsed(true);
-    expect(loadSpeedTipsCollapsed()).toBe(true);
-    saveSpeedTipsCollapsed(false);
-    expect(loadSpeedTipsCollapsed()).toBe(false);
-    expect(localStorage.getItem(SPEED_TIPS_COLLAPSED_KEY)).toBe(null);
-  });
-});
-
 // Private-mode browsers (and some embedded webviews) throw on any localStorage access; every
 // storage helper must degrade to its default instead of crashing the app.
 describe("storage helpers when localStorage itself throws", () => {
@@ -100,16 +80,6 @@ describe("storage helpers when localStorage itself throws", () => {
   afterEach(() => {
     restoreStorage();
     vi.restoreAllMocks();
-  });
-
-  it("loadSpeedTipsCollapsed falls back to expanded", () => {
-    expect(loadSpeedTipsCollapsed()).toBe(false);
-  });
-
-  it("saveSpeedTipsCollapsed warns instead of throwing", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    expect(() => saveSpeedTipsCollapsed(true)).not.toThrow();
-    expect(warn).toHaveBeenCalledWith("Could not save speed tips collapsed state:", expect.any(Error));
   });
 
   it("settingsStore.load falls back to no stored session", () => {
