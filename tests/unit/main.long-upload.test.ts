@@ -20,7 +20,11 @@ const KEEP_AWAKE = "Keep this tab open and your computer awake.";
 const STALLED = "Nothing has been sent for more than 2 minutes.";
 
 // How to move the scans and the uploads of the running batch along, each in the order they started.
-let scans: { onProgress: (fraction: number, wasRead: boolean) => void; resolve: (etag: string) => void }[] = [];
+let scans: {
+  onProgress: (fraction: number, wasRead: boolean) => void;
+  resolve: (etag: string) => void;
+  reject: (error: Error) => void;
+}[] = [];
 let uploads: { onProgress: (bytesDone: number) => void; finish: (outcome: UploadOutcome) => void }[] = [];
 // The real upload can be waiting to try a part again, and notices a Cancel only after that.
 let abortTakesMs = 0;
@@ -65,7 +69,7 @@ beforeAll(async () => {
   vi.mocked(createHashPool).mockReturnValue({
     hash: (_file, _parts, onProgress, signal) =>
       new Promise<string>((resolve, reject) => {
-        scans.push({ onProgress, resolve });
+        scans.push({ onProgress, resolve, reject });
         signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
       }),
   });
@@ -208,6 +212,16 @@ it("goes by the speed of all files with one large file among many small ones", a
   await flushMicrotasks();
   await runAt(MB, 65, 0, uploaded);
   expect(note()).toBe(`About 3 hours left. ${KEEP_AWAKE}`);
+  await reset();
+});
+
+it("does not wait for the speed of a large file that could not be read", async () => {
+  await startUploading(...Array<number>(100).fill(90 * MB), FILE_SIZE);
+  scans.pop()!.reject(new Error("The file could not be read."));
+  for (const scan of scans) scan.resolve("etag");
+  await flushMicrotasks();
+  await runAt(MB, 65, 0, uploaded);
+  expect(note()).toBe(`About 2 hours left. ${KEEP_AWAKE}`);
   await reset();
 });
 

@@ -177,6 +177,7 @@ function registerHashJob(
         hashBytesGivenUp += file.size - bytesDone;
         // It will not be sent either, and the upload queue may only get to it much later.
         uploadBytesGivenUp += file.size;
+        addPendingBytes(file, -file.size);
       }
       if (stats && bytesDone > 0) {
         const durationSec = (performance.now() - checksumStarted) / 1000;
@@ -1487,7 +1488,10 @@ async function startUpload(): Promise<void> {
     );
     if (seq !== resetSeq) return;
     // Given up when its scan ended; from here on the outcome below accounts for its bytes.
-    if (!scanned) uploadBytesGivenUp -= file.size;
+    if (!scanned) {
+      uploadBytesGivenUp -= file.size;
+      addPendingBytes(file, file.size);
+    }
     uploadingFiles.add(file);
     const uploadStarted = performance.now();
     const uploadStartedAtIso = new Date().toISOString();
