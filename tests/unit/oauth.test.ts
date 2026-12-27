@@ -168,6 +168,14 @@ describe("ensureFreshToken", () => {
 });
 
 describe("revokeToken", () => {
+  it("sends the access token when there is no refresh token", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(""));
+    vi.stubGlobal("fetch", fetchMock);
+    await revokeToken({ accessToken: "at", expiresAt: 0 });
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(new URLSearchParams(init.body as string).get("token")).toBe("at");
+  });
+
   it("posts to the revoke endpoint and never throws, even on failure", async () => {
     const fetchMock = vi.fn().mockRejectedValue(new Error("network down"));
     vi.stubGlobal("fetch", fetchMock);
@@ -230,13 +238,13 @@ describe("compatibility with sign-ins made before the move to @brain-bbqs/ember-
     expect(init.body).toBe(`grant_type=refresh_token&refresh_token=rt-old&client_id=${OAUTH_CLIENT_ID}`);
   });
 
-  it("revokes with the same request body as before", async () => {
+  it("revokes with the same request as before, but for the refresh token", async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true });
     vi.stubGlobal("fetch", fetchMock);
 
     await revokeToken({ accessToken: "at", refreshToken: "rt", expiresAt: 0 });
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(init.body).toBe(`token=at&token_type_hint=access_token&client_id=${OAUTH_CLIENT_ID}`);
+    expect(init.body).toBe(`token=rt&token_type_hint=access_token&client_id=${OAUTH_CLIENT_ID}`);
   });
 });
