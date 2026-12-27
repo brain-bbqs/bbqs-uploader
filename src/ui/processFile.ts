@@ -8,6 +8,7 @@ import {
   type FilePart,
 } from "@brain-bbqs/ember-client";
 import { createFileRow, type FileRow } from "./fileRow";
+import type { SessionConfig } from "../lib/session";
 import { uploadBlob, findExistingAsset, createOrReplaceAsset } from "../lib/upload-pipeline";
 import { UPLOADER_MESSAGES } from "../lib/errors";
 
@@ -39,7 +40,7 @@ export async function uploadFile(
   row: FileRow,
   file: File,
   path: string,
-  cfg: ArchiveConfig,
+  cfg: SessionConfig,
   activeUploads: Set<AbortController>,
   hashJob: HashJob,
   // Reports bytes uploaded so far for this file (0..file.size), for an aggregate progress bar.

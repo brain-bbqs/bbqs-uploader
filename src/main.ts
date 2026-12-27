@@ -49,8 +49,9 @@ import {
   type SlowTransfer,
   type TransferSide,
 } from "./lib/slow-transfer";
+import { createCurrentToken, type SessionConfig } from "./lib/session";
 import { settingsStore, THEME_KEY } from "./lib/settings";
-import { startLogin, handleRedirectCallback, ensureFreshToken, revokeToken } from "./lib/oauth";
+import { startLogin, handleRedirectCallback, revokeToken } from "./lib/oauth";
 import { generateMockDroppedFiles, mockPhaseDurationMs, simulateProgress } from "./lib/mockUpload";
 import type { FileRow } from "./ui/fileRow";
 import changelog from "../CHANGELOG.md?raw";
@@ -724,15 +725,23 @@ function renderAuthUI(): void {
   updateCardsVisibility();
 }
 
+// "?test&signed_out" must not spend the real sign-in's refresh token either.
+const currentToken = createCurrentToken({
+  get: () => (forceSignedOut ? null : oauthTokens),
+  set(tokens) {
+    oauthTokens = tokens;
+    saveSettings();
+  },
+  getStored() {
+    const stored = settingsStore.load();
+    return stored ? (stored.oauth ?? null) : undefined;
+  },
+});
+
 // Refreshes the OAuth access token first if it's near expiry, so the config used for the request
 // that follows always carries a live token instead of one that's about to be rejected.
 async function ensureFreshOAuth(): Promise<void> {
-  if (!oauthTokens) return;
-  const fresh = await ensureFreshToken(oauthTokens).catch(() => oauthTokens!);
-  if (fresh !== oauthTokens) {
-    oauthTokens = fresh;
-    saveSettings();
-  }
+  await currentToken();
 }
 
 // The dataset picker has three mutually exclusive views: a plain-text status message (signed
@@ -1393,7 +1402,8 @@ async function startUpload(): Promise<void> {
   refreshSelectionUI();
   updateCancelAllVisibility();
   updateProgressSummary();
-  const cfg = currentConfig();
+  // A batch can outlast the access token, so each of its requests asks for the one to use.
+  const cfg: SessionConfig = { ...currentConfig(), currentToken };
   const seq = resetSeq;
 
   await runQueue(batch, FILE_CONCURRENCY, async ({ file, row, path }) => {

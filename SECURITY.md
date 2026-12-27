@@ -153,10 +153,17 @@ the OAuth migration made #16's alert moot; it's the same sink, just renamed.
   and the redirect back.
 
 - Access tokens use `django-oauth-toolkit`'s unconfigured default lifetime
-  (~10 hours on the EMBER archive, per its settings). `ensureFreshOAuth()` in
-  `src/main.ts` refreshes the access token automatically (60s before expiry)
-  on every connection check and upload, using the `refresh_token` — so in
-  practice a signed-in user isn't prompted to re-authenticate every 10 hours,
-  only when the refresh token itself is invalidated, the user explicitly
-  signs out (which revokes it via `/oauth/revoke_token/`), or stored settings
-  are cleared.
+  (~10 hours on the EMBER archive, per its settings). `createCurrentToken()` in
+  `src/lib/session.ts` renews the access token with the `refresh_token`: 60s
+  before it expires, and when the archive refuses it. That happens on every
+  connection check and on every archive request of an upload, so a batch can
+  outlast an access token. In practice a signed-in user isn't prompted to
+  re-authenticate every 10 hours, only when the refresh token itself is
+  invalidated, the user explicitly signs out (which revokes the access token
+  via `/oauth/revoke_token/`), or stored settings are cleared.
+
+- Each refresh token works once, and using it also ends the access token that
+  came with it (`ROTATE_REFRESH_TOKEN`, on by default). So renewals never run
+  side by side in one tab, a tab whose refresh token was already used by
+  another one takes over the tokens that tab stored, and a sign-out in any tab
+  is final: no other tab renews after it.

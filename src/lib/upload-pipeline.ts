@@ -1,13 +1,12 @@
 import { runQueue } from "@brain-bbqs/utils";
 import {
-  apiFetch,
   ApiError,
-  type ArchiveConfig,
   type Asset,
   type CompletedPart,
   type FilePart,
   type UploadInitResponse,
 } from "@brain-bbqs/ember-client";
+import { sessionFetch, type SessionConfig } from "./session";
 import { uploadPartWithRetry } from "./s3-upload";
 
 const PARALLEL_PARTS = 3;
@@ -18,7 +17,7 @@ export interface UploadBlobResult {
 }
 
 export async function uploadBlob(
-  cfg: ArchiveConfig,
+  cfg: SessionConfig,
   file: File,
   etag: string,
   parts: FilePart[],
@@ -36,7 +35,7 @@ export async function uploadBlob(
   // upstream (dandi/dandi-archive#1813). See docs/README.md, "Expected console noise".
   let init: UploadInitResponse;
   try {
-    init = (await apiFetch<UploadInitResponse>(cfg, "/uploads/initialize/", {
+    init = (await sessionFetch<UploadInitResponse>(cfg, "/uploads/initialize/", {
       method: "POST",
       json: {
         contentSize: file.size,
@@ -48,7 +47,7 @@ export async function uploadBlob(
     if (e instanceof ApiError && e.status === 409) {
       // The server names the existing blob in the 409's Location header, but that header is
       // not CORS-exposed to cross-origin JS, so look the blob up by digest instead.
-      const blob = (await apiFetch<{ blob_id: string }>(cfg, "/blobs/digest/", {
+      const blob = (await sessionFetch<{ blob_id: string }>(cfg, "/blobs/digest/", {
         method: "POST",
         json: { algorithm: "dandi:dandi-etag", value: etag },
       }))!;
@@ -92,10 +91,14 @@ export async function uploadBlob(
   });
 
   // Finish the multipart upload on S3, then let the API validate the etag.
-  const completion = (await apiFetch<{ complete_url: string; body: string }>(cfg, `/uploads/${uploadId}/complete/`, {
-    method: "POST",
-    json: { parts: results },
-  }))!;
+  const completion = (await sessionFetch<{ complete_url: string; body: string }>(
+    cfg,
+    `/uploads/${uploadId}/complete/`,
+    {
+      method: "POST",
+      json: { parts: results },
+    },
+  ))!;
   const s3Resp = await fetch(completion.complete_url, {
     method: "POST",
     body: completion.body,
@@ -105,19 +108,19 @@ export async function uploadBlob(
     throw new Error(`S3 rejected the CompleteMultipartUpload request: ${s3Text.slice(0, 300)}`);
   }
 
-  const blob = (await apiFetch<{ blob_id: string }>(cfg, `/uploads/${uploadId}/validate/`, {
+  const blob = (await sessionFetch<{ blob_id: string }>(cfg, `/uploads/${uploadId}/validate/`, {
     method: "POST",
   }))!;
   onProgress(1);
   return { blobId: blob.blob_id, reused: false };
 }
 
-export async function findExistingAsset(cfg: ArchiveConfig, path: string): Promise<Asset | null> {
+export async function findExistingAsset(cfg: SessionConfig, path: string): Promise<Asset | null> {
   let url: string | null =
     `/dandisets/${cfg.dandisetId}/versions/draft/assets/` +
     `?path=${encodeURIComponent(path)}&metadata=false&page_size=100`;
   for (let pages = 0; url && pages < 20; pages++) {
-    const page: { results?: Asset[]; next?: string | null } = (await apiFetch<{
+    const page: { results?: Asset[]; next?: string | null } = (await sessionFetch<{
       results?: Asset[];
       next?: string | null;
     }>(cfg, url))!;
@@ -131,7 +134,7 @@ export async function findExistingAsset(cfg: ArchiveConfig, path: string): Promi
 }
 
 export async function createOrReplaceAsset(
-  cfg: ArchiveConfig,
+  cfg: SessionConfig,
   path: string,
   blobId: string,
   existingAssetId: string | null,
@@ -141,12 +144,12 @@ export async function createOrReplaceAsset(
   if (encodingFormat) metadata.encodingFormat = encodingFormat;
   const payload = { blob_id: blobId, metadata };
   if (existingAssetId) {
-    return (await apiFetch<Asset>(cfg, `/dandisets/${cfg.dandisetId}/versions/draft/assets/${existingAssetId}/`, {
+    return (await sessionFetch<Asset>(cfg, `/dandisets/${cfg.dandisetId}/versions/draft/assets/${existingAssetId}/`, {
       method: "PUT",
       json: payload,
     }))!;
   }
-  return (await apiFetch<Asset>(cfg, `/dandisets/${cfg.dandisetId}/versions/draft/assets/`, {
+  return (await sessionFetch<Asset>(cfg, `/dandisets/${cfg.dandisetId}/versions/draft/assets/`, {
     method: "POST",
     json: payload,
   }))!;

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.22
+
+#### 🐛 Bug Fix
+
+- Kept the sign-in alive during an upload, so files no longer fail when a batch takes longer than a sign-in lasts (about 10 hours) ([#PRNUM](https://github.com/brain-bbqs/bbqs-uploader/pull/PRNUM))
+
 ## 1.3.21
 
 #### 🚀 Enhancement
