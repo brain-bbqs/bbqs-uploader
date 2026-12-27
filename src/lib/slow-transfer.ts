@@ -6,7 +6,7 @@ export const SLOW_TRANSFER = {
   /** How much of a phase its speed is averaged over. The few seconds behind the "Speed" chips jump
    *  around too much to base advice on. */
   windowMs: 60_000,
-  /** 100 Mbps, a tenth of what the recommendations card asks for. */
+  /** 100 Mbps, a tenth of what the tips for faster uploads ask for. */
   networkBytesPerSec: 12_500_000,
   /** 480 Mbps, the most that USB 2.0 can carry. */
   driveBytesPerSec: 60_000_000,
