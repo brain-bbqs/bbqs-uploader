@@ -42,6 +42,9 @@ export function getElements() {
     progressUploadRate: required<HTMLSpanElement>("progress-upload-rate"),
     progressUploadEta: required<HTMLSpanElement>("progress-upload-eta"),
     progressUploadFiles: required<HTMLSpanElement>("progress-upload-files"),
+    slowTransferHint: required<HTMLDivElement>("slow-transfer-hint"),
+    slowTransferText: required<HTMLSpanElement>("slow-transfer-text"),
+    slowTransferBtn: required<HTMLButtonElement>("slow-transfer-btn"),
     progressFooterLeft: required<HTMLSpanElement>("progress-footer-left"),
     progressFooterMid: required<HTMLSpanElement>("progress-footer-mid"),
     folderCard: required<HTMLElement>("folder-card"),
@@ -80,8 +83,9 @@ export function getElements() {
     resetAllBtn: required<HTMLButtonElement>("reset-all-btn"),
     viewDatasetLink: required<HTMLAnchorElement>("view-dataset-link"),
     clearScanCacheBtn: required<HTMLButtonElement>("clear-scan-cache-btn"),
-    speedTipsToggle: required<HTMLButtonElement>("speed-tips-toggle"),
-    speedTipsBody: required<HTMLDivElement>("speed-tips-body"),
+    speedTipsBtn: required<HTMLButtonElement>("speed-tips-btn"),
+    speedTipsModal: required<HTMLDialogElement>("speed-tips-modal"),
+    speedTipsClose: required<HTMLButtonElement>("speed-tips-close"),
     whatsNew: getWhatsNewElements(),
   };
 }

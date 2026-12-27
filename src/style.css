@@ -1,58 +1,23 @@
 @import "@brain-bbqs/ui/styles/index.css";
 
-.speed-tips {
-  max-width: 773px;
-  margin: 1rem auto 0;
-  padding: 0.85rem 1.1rem;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--accent-soft);
-  color: var(--muted);
+/* The one-line link under the page's subtitle that opens the tips. */
+.speed-tips-prompt {
+  margin: 0.4rem 0 0;
   font-size: 0.85rem;
+  text-align: center;
+}
+.speed-tips-prompt .whats-new-link {
+  font-size: inherit;
+  font-weight: 400;
+}
+.speed-tips {
+  color: var(--muted);
+  font-size: 0.9rem;
   line-height: 1.5;
 }
-.speed-tips-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  border: none;
-  background: none;
-  font: inherit;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.speed-tips-heading {
-  margin: 0;
-  font-weight: 600;
-  color: var(--text);
-}
-.speed-tips-chevron {
-  flex-shrink: 0;
-  transition: transform 0.15s ease;
-}
-.speed-tips-toggle[aria-expanded="false"] .speed-tips-chevron {
-  transform: rotate(-90deg);
-}
-.speed-tips-body {
-  margin-top: 0.4rem;
-}
 .speed-tips-subheading {
-  margin: 0.15rem 0 0.4rem;
-  font-size: 0.8rem;
+  margin: 0.5rem 0;
   font-style: italic;
-  color: var(--muted);
-}
-.speed-tips ul {
-  margin: 0;
-  padding-left: 1.25rem;
-}
-.speed-tips li + li {
-  margin-top: 0.3rem;
 }
 
 .grid {
@@ -778,6 +743,26 @@
   font-size: 0.74rem;
   font-weight: 500;
   color: var(--muted);
+}
+
+/* One line of advice while a transfer runs slowly, below the bars it is about. */
+.slow-transfer-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-top: 0.9rem;
+  padding: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--warn-soft);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+/* Grows from a phone-sized basis, so the button keeps to the right of the text where both fit and
+   drops below it where they do not. */
+.slow-transfer-hint > span {
+  flex: 1 1 14rem;
 }
 
 .progress-summary-footer {

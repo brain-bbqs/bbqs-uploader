@@ -110,52 +110,9 @@
         <span>Your direct upload link to the EMBER-DANDI Archive</span>
       </p>
 
-      <div class="speed-tips">
-        <button
-          type="button"
-          id="speed-tips-toggle"
-          class="speed-tips-toggle"
-          aria-expanded="true"
-          aria-controls="speed-tips-body"
-        >
-          <span class="speed-tips-heading">Recommendations for optimal transfer speed</span>
-          <svg
-            class="speed-tips-chevron"
-            viewBox="0 0 24 24"
-            width="18"
-            height="18"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <polyline points="6 9 12 15 18 9" />
-          </svg>
-        </button>
-        <div id="speed-tips-body" class="speed-tips-body">
-          <p class="speed-tips-subheading">1,000 Mbps is recommended for contents over 100 GB</p>
-          <ul>
-            <li>Store data on a high-throughput NVMe SSD (PCIe, ideally in an M.2 slot).</li>
-            <li>
-              Connect external drives over USB 3.0 or faster (USB-A or USB-C) or Thunderbolt; USB 1.x and 2.0 slow the
-              transfer down.
-            </li>
-            <li>Use a wired Ethernet connection rather than Wi-Fi.</li>
-            <li>Use Fiber internet rather than cable or DSL, if available.</li>
-            <li>
-              <a
-                href="https://github.com/orgs/brain-bbqs/discussions/new?category=q-a&title=Consultation+request%3A+Improve+transfer+speeds&body=Hi+EMBER+Team%2C%0A%0AI%27d+like+to+request+a+consultation+to+help+improve+my+transfer+speeds.%0A%0AHere%27s+some+context+on+my+setup%3A%0A-+"
-                target="_blank"
-                rel="noopener"
-                >Request a consultation</a
-              >
-              from our Tech Support team to attempt to improve your transfer speeds.
-            </li>
-          </ul>
-        </div>
-      </div>
+      <p class="speed-tips-prompt">
+        <button type="button" id="speed-tips-btn" class="whats-new-link">Tips for faster uploads</button>
+      </p>
 
       <div id="human-subjects-banner" class="human-subjects-banner" role="alert" hidden>
         <p class="human-subjects-heading">
@@ -304,6 +261,14 @@
                 <span id="progress-upload-files" class="progress-chip-value"></span>
               </div>
             </div>
+            <!-- The live region itself stays in the page: screen readers announce what appears inside
+                 one more reliably than a region that is itself unhidden. -->
+            <div role="status">
+              <div id="slow-transfer-hint" class="slow-transfer-hint" hidden>
+                <span id="slow-transfer-text"></span>
+                <button type="button" id="slow-transfer-btn" class="mini-btn">See tips</button>
+              </div>
+            </div>
           </div>
           <div class="progress-summary-footer">
             <span id="progress-footer-left"></span>
@@ -449,6 +414,35 @@
       </div>
       <div id="whats-new-content" class="whats-new-content"></div>
       <button id="whats-new-show-more" class="whats-new-show-more" type="button" hidden>Show more</button>
+    </dialog>
+
+    <!-- Looks like the "What's New" window, with the same shared styles. -->
+    <dialog id="speed-tips-modal" class="whats-new-modal" aria-labelledby="speed-tips-modal-title">
+      <div class="whats-new-modal-header">
+        <h2 id="speed-tips-modal-title">Tips for faster uploads</h2>
+        <button type="button" id="speed-tips-close" class="whats-new-close" aria-label="Close">&times;</button>
+      </div>
+      <div class="whats-new-content speed-tips">
+        <p class="speed-tips-subheading">1,000 Mbps is recommended for contents over 100 GB</p>
+        <ul>
+          <li>Store data on a high-throughput NVMe SSD (PCIe, ideally in an M.2 slot).</li>
+          <li>
+            Connect external drives over USB 3.0 or faster (USB-A or USB-C) or Thunderbolt; USB 1.x and 2.0 slow the
+            transfer down.
+          </li>
+          <li>Use a wired Ethernet connection rather than Wi-Fi.</li>
+          <li>Use Fiber internet rather than cable or DSL, if available.</li>
+          <li>
+            <a
+              href="https://github.com/orgs/brain-bbqs/discussions/new?category=q-a&title=Consultation+request%3A+Improve+transfer+speeds&body=Hi+EMBER+Team%2C%0A%0AI%27d+like+to+request+a+consultation+to+help+improve+my+transfer+speeds.%0A%0AHere%27s+some+context+on+my+setup%3A%0A-+"
+              target="_blank"
+              rel="noopener"
+              >Request a consultation</a
+            >
+            from our Tech Support team to attempt to improve your transfer speeds.
+          </li>
+        </ul>
+      </div>
     </dialog>
 
     <script type="module" src="/src/main.ts"></script>

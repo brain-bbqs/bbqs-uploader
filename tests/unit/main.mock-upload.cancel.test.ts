@@ -7,7 +7,7 @@
 // fake timers (rAF + performance.now) so every transition lands deterministically.
 import "fake-indexeddb/auto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { bootMain, el, fakeFolderFile, pickFolder } from "./helpers/mainHarness";
+import { bootMain, el, fakeFolderFile, flushMicrotasks, pickFolder, useFakeClock } from "./helpers/mainHarness";
 
 const fetchMock = vi.fn(() => Promise.reject(new Error("network disabled in tests")));
 
@@ -23,11 +23,6 @@ function dispatchBeforeUnload(): boolean {
   const event = new Event("beforeunload", { cancelable: true });
   window.dispatchEvent(event);
   return event.defaultPrevented;
-}
-
-// Lets the promise chains between animation frames settle (fake timers never block microtasks).
-async function flushMicrotasks(turns = 25): Promise<void> {
-  for (let i = 0; i < turns; i++) await Promise.resolve();
 }
 
 beforeAll(async () => {
@@ -49,17 +44,7 @@ afterAll(() => {
 
 describe("cancelling a mock batch", () => {
   it("arms the leave warning only once uploads are in flight, not during the scan", async () => {
-    vi.useFakeTimers({
-      toFake: [
-        "setTimeout",
-        "clearTimeout",
-        "setInterval",
-        "clearInterval",
-        "requestAnimationFrame",
-        "cancelAnimationFrame",
-        "performance",
-      ],
-    });
+    useFakeClock();
     el("upload-all-btn").click();
     await flushMicrotasks();
     expect(rows().map((r) => badgeOf(r).textContent)).toEqual(["Scanning", "Scanning"]);

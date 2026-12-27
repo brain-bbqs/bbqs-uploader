@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 // Boots the real src/main.ts (default URL, no #changelog) and drives the header extras: the
 // What's New modal (button/close/hashchange paths and "Show more"), the theme toggle, the speed
-// tips collapse, the config form's submit suppression, and the checksum-cache clear button.
+// tips window, the config form's submit suppression, and the checksum-cache clear button.
 import "fake-indexeddb/auto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { throwingStorage } from "@brain-bbqs/test-utils/vitest";
 import { bootMain, el } from "./helpers/mainHarness";
-import { SPEED_TIPS_COLLAPSED_KEY, THEME_KEY } from "../../src/lib/settings";
+import { THEME_KEY } from "../../src/lib/settings";
 import changelog from "../../CHANGELOG.md?raw";
 
 // Every `## x.y.z` heading in the shipped CHANGELOG.md, newest first.
@@ -101,18 +101,21 @@ describe("header extras", () => {
     }
   });
 
-  it("speed tips start expanded and the toggle collapses, persists, and re-expands", () => {
-    expect(el("speed-tips-body").hidden).toBe(false);
-    expect(el("speed-tips-toggle").getAttribute("aria-expanded")).toBe("true");
+  it("the speed tips stay out of the page until the link opens them, and close in both ways", () => {
+    const tips = el<HTMLDialogElement>("speed-tips-modal");
+    expect(tips.open).toBe(false);
 
-    el("speed-tips-toggle").click();
-    expect(el("speed-tips-body").hidden).toBe(true);
-    expect(el("speed-tips-toggle").getAttribute("aria-expanded")).toBe("false");
-    expect(localStorage.getItem(SPEED_TIPS_COLLAPSED_KEY)).toBe("1");
+    el("speed-tips-btn").click();
+    expect(tips.open).toBe(true);
+    tips.querySelector("li")!.click();
+    expect(tips.open).toBe(true);
+    el("speed-tips-close").click();
+    expect(tips.open).toBe(false);
 
-    el("speed-tips-toggle").click();
-    expect(el("speed-tips-body").hidden).toBe(false);
-    expect(localStorage.getItem(SPEED_TIPS_COLLAPSED_KEY)).toBe(null);
+    el("speed-tips-btn").click();
+    // The <dialog> itself is the click target only when the backdrop is hit.
+    tips.click();
+    expect(tips.open).toBe(false);
   });
 
   it("the config form swallows submit so the page never reloads", () => {

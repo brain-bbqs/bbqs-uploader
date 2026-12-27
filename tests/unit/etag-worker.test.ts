@@ -107,6 +107,19 @@ async function oracle(file: File, parts: FilePart[]): Promise<{ etag: string; di
   return { etag: combineDigests(digests, parts.length), digests };
 }
 
+/** Sorts the steps of a hash into the shares of the file that were read and that were not. */
+function progressLog() {
+  let last = 0;
+  const share = { read: 0, notRead: 0 };
+  return {
+    share,
+    onProgress: (fraction: number, wasRead: boolean) => {
+      share[wasRead ? "read" : "notRead"] += fraction - last;
+      last = fraction;
+    },
+  };
+}
+
 function fakeCache(get: (key: string, parts: FilePart[]) => Promise<CachedDigests | null>): ChecksumCache {
   return {
     get: vi.fn(get),
@@ -207,8 +220,9 @@ describe("createHashPool", () => {
     cached.digests.fill(0, 16); // only part 1 is genuinely cached
     const cache = fakeCache(() => Promise.resolve(cached));
     const pool = createHashPool(2, cache);
+    const { share, onProgress } = progressLog();
 
-    const promise = pool.hash(file, parts, () => {}, undefined, "key-1");
+    const promise = pool.hash(file, parts, onProgress, undefined, "key-1");
     await new Promise((r) => setTimeout(r, 0));
     expect(FakeWorker.pendingCount()).toBe(1); // just the miss, not the cached part
     await drain();
@@ -217,6 +231,7 @@ describe("createHashPool", () => {
     expect(cache.putPart).toHaveBeenCalledTimes(1);
     expect(vi.mocked(cache.putPart).mock.calls[0][2]).toBe(2);
     expect(cache.flush).toHaveBeenCalledWith("key-1");
+    expect(share).toEqual({ read: 0.5, notRead: 0.5 });
   });
 
   it("re-hashes one verification part on a full cache hit before trusting it", async () => {
@@ -226,14 +241,16 @@ describe("createHashPool", () => {
     const { etag, digests } = await oracle(file, parts);
     const cache = fakeCache(() => Promise.resolve({ digests: digests.slice(), present: [true, true] }));
     const pool = createHashPool(2, cache);
+    const { share, onProgress } = progressLog();
 
-    const promise = pool.hash(file, parts, () => {}, undefined, "key-1");
+    const promise = pool.hash(file, parts, onProgress, undefined, "key-1");
     await new Promise((r) => setTimeout(r, 0));
     expect(FakeWorker.pendingCount()).toBe(1); // the probe part only
     await drain();
 
     expect(await promise).toBe(etag);
     expect(cache.discard).not.toHaveBeenCalled();
+    expect(share).toEqual({ read: 0.5, notRead: 0.5 });
   });
 
   it("discards a stale record (same identity, different content) and re-hashes everything", async () => {
@@ -245,13 +262,16 @@ describe("createHashPool", () => {
     const stale: CachedDigests = { digests: new Uint8Array(32).fill(0xab), present: [true, true] };
     const cache = fakeCache(() => Promise.resolve(stale));
     const pool = createHashPool(2, cache);
+    const { share, onProgress } = progressLog();
 
-    const promise = pool.hash(file, parts, () => {}, undefined, "key-1");
+    const promise = pool.hash(file, parts, onProgress, undefined, "key-1");
     await drain();
 
     expect(await promise).toBe(etag);
     expect(cache.discard).toHaveBeenCalledWith("key-1");
     expect(cache.putPart).toHaveBeenCalledTimes(2); // fresh digests for both parts
+    expect(share.read).toBeCloseTo(1); // each part once, whatever the stale record was credited with
+    expect(share.notRead).toBeCloseTo(0);
   });
 
   it("settles immediately after a failed verification on a single-part file", async () => {
