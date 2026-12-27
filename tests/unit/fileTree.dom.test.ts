@@ -12,15 +12,14 @@ function toggleByName(root: HTMLUListElement, name: string): HTMLButtonElement {
   return toggles.find((t) => t.querySelector(".dir-name")!.textContent === `${name}/`)!;
 }
 
-// Mirrors what main.ts does after renderFileTree: append one (initially hidden) file row per
-// entry into the <ul> the tree render assigned it.
+// Mirrors what main.ts does after renderFileTree: append one file row per entry into the <ul> the
+// tree render assigned it.
 async function renderWithRows(root: HTMLUListElement, entries: DroppedFile[]): Promise<void> {
   const { targets } = await renderFileTree(root, entries);
   for (const entry of entries) {
     const li = document.createElement("li");
     li.className = "file-item";
     li.textContent = entry.file.name;
-    li.hidden = true;
     (targets.get(entry.file) ?? root).appendChild(li);
   }
 }

@@ -6,7 +6,7 @@
 import "fake-indexeddb/auto";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import type { OAuthTokenSet, StoredArchiveSettings } from "@brain-bbqs/ember-client";
-import { bootMain, el, fakeFolderFile, flushMicrotasks, pickFolder } from "./helpers/mainHarness";
+import { bootMain, el, fakeFolderFile, flushMicrotasks, pickFolder, selectOnly } from "./helpers/mainHarness";
 import { createHashPool } from "../../src/lib/etag-worker";
 import { uploadPartWithRetry } from "../../src/lib/s3-upload";
 import { STORAGE_KEY } from "../../src/lib/settings";
@@ -67,12 +67,12 @@ async function fakeFetch(input: string, { method = "GET", headers, body }: Reque
   });
 }
 
-async function startUpload(...names: string[]): Promise<void> {
+/** Uploads just these files of the staged folder. */
+function startUpload(...names: string[]): void {
   accepted = [];
   refused = [];
   sendParts = [];
-  pickFolder(names.map((name) => fakeFolderFile(name, `base/${name}`, 10)));
-  await vi.waitFor(() => expect(el("upload-all-btn").textContent).toContain(`Upload ${names.length} file`));
+  selectOnly(...names);
   el("upload-all-btn").click();
 }
 
@@ -119,6 +119,9 @@ beforeAll(async () => {
   const select = el<HTMLSelectElement>("dandiset-id");
   await vi.waitFor(() => expect(select.options.length).toBeGreaterThan(0));
   select.replaceChildren(new Option("Incoming: Real set", "000123", true, true));
+  const names = ["first.bin", "second.bin", "replaced.bin", "known.bin"];
+  pickFolder(names.map((name) => fakeFolderFile(name, `base/${name}`, 10)));
+  await vi.waitFor(() => expect(el("upload-all-btn").textContent).toContain("Upload 4 files"));
 });
 
 afterAll(() => {
@@ -126,7 +129,7 @@ afterAll(() => {
 });
 
 it("finishes the files of a batch that takes longer than the sign-in lasts", async () => {
-  await startUpload("first.bin", "second.bin");
+  startUpload("first.bin", "second.bin");
   await partsReached(2);
   vi.setSystemTime(Date.now() + LIFETIME + HOUR);
   await finishSending(2);
@@ -137,7 +140,7 @@ it("finishes the files of a batch that takes longer than the sign-in lasts", asy
 });
 
 it("replaces a file with the renewed sign-in", async () => {
-  await startUpload("replaced.bin");
+  startUpload("replaced.bin");
   await partsReached(1);
   vi.setSystemTime(Date.now() + LIFETIME + HOUR);
   await finishSending(1);
@@ -149,7 +152,7 @@ it("replaces a file with the renewed sign-in", async () => {
 it("tries again with a new sign-in when the old one ends before its time", async () => {
   isContentKnown = true;
   validUntil = 0;
-  await startUpload("known.bin");
+  startUpload("known.bin");
   await vi.waitFor(() => expect(el("progress-footer-left").textContent).toBe("3 done"));
   expect(refused.at(-1)).toContain("at-3");
   expect(accepted).toContain("POST /blobs/digest/ at-4");
@@ -189,7 +192,9 @@ it("does not start an upload that was reset while the sign-in was being renewed"
 });
 
 it("ends the uploads when another tab signs out, also if someone else signs in there", async () => {
-  await startUpload("last.bin");
+  pickFolder([fakeFolderFile("last.bin", "base/last.bin", 10)]);
+  await vi.waitFor(() => expect(el("upload-all-btn").textContent).toContain("Upload 1 file"));
+  startUpload("last.bin");
   await partsReached(1);
   storeElsewhere();
   expect(el("oauth-signed-in").hidden).toBe(true);

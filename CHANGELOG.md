@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.31
+
+#### 🚀 Enhancement
+
+- Showed a folder's name and size as soon as it has been read, before its files are listed ([#133](https://github.com/brain-bbqs/bbqs-uploader/pull/133))
+
+#### 🐛 Bug Fix
+
+- Fixed two folders being mixed, or the same files being listed twice, when a folder was dropped or chosen while another one was still being read or listed; the later one now replaces the earlier one ([#133](https://github.com/brain-bbqs/bbqs-uploader/pull/133))
+- Fixed "Reset" and "Change folder" leaving part of a large folder behind, out of sight but still up for upload, when they were clicked while its files were still being listed ([#133](https://github.com/brain-bbqs/bbqs-uploader/pull/133))
+- Fixed only a part of a large folder being offered for upload when the dataset was switched while its files were still being listed ([#133](https://github.com/brain-bbqs/bbqs-uploader/pull/133))
+- Fixed the list of "Load from EMBER" being mixed with a folder, or with the list of another dataset, that was chosen while it was still loading ([#133](https://github.com/brain-bbqs/bbqs-uploader/pull/133))
+- Added a message for a dropped folder that cannot be read, for example because of a subfolder that you may not open; before, nothing happened ([#133](https://github.com/brain-bbqs/bbqs-uploader/pull/133))
+
 ## 1.3.30
 
 #### 🚀 Enhancement

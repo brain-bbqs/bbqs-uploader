@@ -72,11 +72,12 @@ describe("human-subjects gate while signed in", () => {
 
   it("a staged folder keeps its card through a switch to an unconfirmed dataset", async () => {
     pickFolder([fakeFolderFile("a.bin", "base/a.bin")]);
-    await vi.waitFor(() => {
-      expect(el("folder-summary-name").textContent).toBe("base");
-    });
-    // Staged, so the dropzone's card spot belongs to the summary row from here on.
+    // The dropzone's card spot belongs to the summary row from the pick on.
+    expect(el("folder-summary-name").textContent).toBe("base");
     expect(el("dropzone").hidden).toBe(true);
+    await vi.waitFor(() => {
+      expect(el("selection-summary").textContent).toContain("1 of 1 file");
+    });
 
     selectDataset("-000002");
     await vi.waitFor(() => {

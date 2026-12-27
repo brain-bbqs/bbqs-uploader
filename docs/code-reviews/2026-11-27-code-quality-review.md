@@ -380,13 +380,13 @@ None: this is the first review kept at this location.
 - **To decide**: publish the file (a copy under `public/schemas/`) or treat `$id` as a name only; reword the description or move the timestamp.
 - **Applied** by moving the file to `public/schemas/`, so there is one copy and the build publishes it at its `$id`, and by rewording the description. `files` has a description now as well: a report lists every file of the session so far, not only its own batch's. The description at the top of the file, which spoke of one batch's files, is corrected in [#120](https://github.com/brain-bbqs/bbqs-uploader/pull/120).
 
-#### NV-7: `addFiles` can still append a second folder, which the page no longer offers <a id="nv-7"></a>
+#### NV-7: `addFiles` can still append a second folder, which the page no longer offers (`APPLIED`) <a id="nv-7"></a>
 
 - **Location**: `src/main.ts:1241-1247`.
 - **Observation**: `isFirstBatch` and `addedFiles += entries.length` support staging one folder on top of another. In the page, the dropzone and its file input are hidden once anything is staged (`:631`, `index.html:228`), and "Change folder" resets first (`:1526-1529`). So the append path runs when a test fires the hidden input a second time (for example `tests/unit/main.mock-upload.error.test.ts:51`, `:68`). INFERRED: it could also run if a second drop lands while a very large first one is still rendering, since the dropzone is hidden only at the end of `addFiles` (`:1279`).
 - **Why it is not a quality change**: removing the path changes what those tests exercise, and keeping it deserves a statement that it is intended.
 - **To decide**: single-folder staging as a rule (then guard a second call, and reset between picks in the tests), or a supported append.
-- **Decided**: one folder at a time, with a guard on a second call, once [#120](https://github.com/brain-bbqs/bbqs-uploader/pull/120) and [#121](https://github.com/brain-bbqs/bbqs-uploader/pull/121), which both change tests that add a second folder, are merged or closed.
+- **Applied**: one folder at a time, the one given last. A folder replaces the one before it, also while that is still being read or drawn, and "Reset" and "Change folder" stop a drawing. The inferred case was real, and so was a second one: the dropzone also stayed up while a dropped folder was still being read, which takes longer than drawing it. It now makes way as soon as a folder has been read. The tests that added a second folder upload one folder in several batches instead.
 
 #### NV-8: The first pipeline phase goes by four names, some of them public <a id="nv-8"></a>
 
@@ -427,7 +427,7 @@ Under the project's rules, each pull request that touches `src/` or `configs/` n
 5. **Renames**: CL-1, CL-2, CL-3. Later than ARC-1 (fewer places to rename) and, if NV-2 is accepted, after it (misses in tests and stories then fail the type check).
 6. **Tests and CI configuration**: DUP-6, DC-4. Verify with `npm test && npm run test:integration`; DC-4 has no local check.
 
-The Needs verification items are all applied or decided, as noted at each. NV-9 goes with group 2 and NV-8 with group 4; NV-7 waits for the pull requests named there.
+The Needs verification items are all applied or decided, as noted at each. NV-9 goes with group 2 and NV-8 with group 4.
 
 ## Not changed (deliberately)
 

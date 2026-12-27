@@ -54,7 +54,12 @@ interface FakeDirEntry {
   name: string;
   isFile: false;
   isDirectory: true;
-  createReader(): { readEntries(success: (entries: (FakeFileEntry | FakeDirEntry)[]) => void): void };
+  createReader(): {
+    readEntries(
+      success: (entries: (FakeFileEntry | FakeDirEntry)[]) => void,
+      failure: (error: DOMException) => void,
+    ): void;
+  };
 }
 
 function fileEntry(name: string): FakeFileEntry {
@@ -72,6 +77,29 @@ function dirEntry(name: string, children: (FakeFileEntry | FakeDirEntry)[]): Fak
       return { readEntries: (success) => success(batches.shift() ?? []) };
     },
   };
+}
+
+/** A folder that may not be opened. */
+function lockedDirEntry(name: string): FakeDirEntry {
+  const createReader: FakeDirEntry["createReader"] = () => ({
+    readEntries: (_success, failure) => failure(new DOMException("Not allowed.", "NotReadableError")),
+  });
+  return { ...dirEntry(name, []), createReader };
+}
+
+/** A folder that takes until `release` is called to be read. */
+function slowDirEntry(
+  name: string,
+  children: (FakeFileEntry | FakeDirEntry)[],
+): { entry: FakeDirEntry; release: () => void } {
+  const entry = dirEntry(name, children);
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  const createReader: FakeDirEntry["createReader"] = () => {
+    const reader = entry.createReader();
+    return { readEntries: (success, failure) => void released.then(() => reader.readEntries(success, failure)) };
+  };
+  return { entry: { ...entry, createReader }, release };
 }
 
 function itemsFor(entries: (FakeFileEntry | FakeDirEntry | null)[]): unknown {
@@ -177,6 +205,85 @@ describe("initDropzone drag & drop", () => {
     await vi.waitFor(() => expect(onFolder).toHaveBeenCalled());
     expect(acceptedFolder(onFolder).folderName).toBe("one");
     expect(acceptedFolder(onFolder).entries.map((e) => e.file.name)).toEqual(["a.txt"]);
+  });
+
+  it.each([
+    { readFirst: "earlier", order: [0, 1] },
+    { readFirst: "later", order: [1, 0] },
+  ])("goes with the later one of two dropped folders when the $readFirst one is read first", async ({ order }) => {
+    const { dz, reject, onFolder } = setup();
+    const folders = [slowDirEntry("one", [fileEntry("a.txt")]), slowDirEntry("two", [fileEntry("b.txt")])];
+    for (const { entry } of folders) dz.dispatchEvent(dropEvent(itemsFor([entry])));
+    // Nothing in this one could replace them.
+    dz.dispatchEvent(dropEvent(itemsFor([fileEntry("loose.txt")])));
+    await vi.waitFor(() => expect(reject.hidden).toBe(false));
+
+    for (const i of order) {
+      folders[i].release();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    expect(onFolder).toHaveBeenCalledTimes(1);
+    expect(acceptedFolder(onFolder).folderName).toBe("two");
+  });
+
+  it("goes with the later folder also when that one has nothing to upload", async () => {
+    const { dz, reject, onFolder } = setup();
+    const { entry, release } = slowDirEntry("full", [fileEntry("a.txt")]);
+    dz.dispatchEvent(dropEvent(itemsFor([entry])));
+    dz.dispatchEvent(dropEvent(itemsFor([dirEntry("empty", [])])));
+    release();
+    await vi.waitFor(() => expect(reject.textContent).toContain("no uploadable files"));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(onFolder).not.toHaveBeenCalled();
+  });
+
+  it("does not read a dropped folder to its end once another one has replaced it", async () => {
+    const { dz } = setup();
+    const inner = dirEntry("inner", [fileEntry("deep.txt")]);
+    const readInner = vi.spyOn(inner, "createReader");
+    const { entry, release } = slowDirEntry("earlier", [fileEntry("a.txt"), inner]);
+    dz.dispatchEvent(dropEvent(itemsFor([entry])));
+    dz.dispatchEvent(dropEvent(itemsFor([dirEntry("later", [fileEntry("b.txt")])])));
+    release();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(readInner).not.toHaveBeenCalled();
+  });
+
+  it("goes with a picked folder over a dropped one that is still being read", async () => {
+    const { dz, folderInput, onFolder } = setup();
+    const { entry: inner, release } = slowDirEntry("inner", [fileEntry("deep.txt")]);
+    dz.dispatchEvent(dropEvent(itemsFor([dirEntry("dropped", [fileEntry("a.txt"), inner])])));
+    await new Promise((r) => setTimeout(r, 0)); // in which the first file is read
+    setInputFiles(folderInput, [withRelativePath(new File(["x"], "b.txt"), "picked/b.txt")]);
+    folderInput.dispatchEvent(new Event("change"));
+
+    release();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(onFolder).toHaveBeenCalledTimes(1);
+    expect(acceptedFolder(onFolder).folderName).toBe("picked");
+  });
+
+  it("says so when a dropped folder cannot be read, unless another one has replaced it", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { dz, folderInput, reject, onFolder } = setup();
+    dz.dispatchEvent(dropEvent(itemsFor([dirEntry("dropped", [fileEntry("a.txt"), lockedDirEntry("private")])])));
+    await vi.waitFor(() => expect(reject.hidden).toBe(false));
+    expect(reject.textContent).toContain("Check that you can open everything in it");
+
+    dz.dispatchEvent(dropEvent(itemsFor([lockedDirEntry("dropped")])));
+    setInputFiles(folderInput, [withRelativePath(new File(["x"], "b.txt"), "picked/b.txt")]);
+    folderInput.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(2));
+    expect(reject.hidden).toBe(true);
+    expect(onFolder).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes back the message about an earlier drop while the next folder is being read", async () => {
+    const { dz, reject } = setup();
+    dz.dispatchEvent(dropEvent(itemsFor([fileEntry("loose.txt")])));
+    expect(reject.hidden).toBe(false);
+    dz.dispatchEvent(dropEvent(itemsFor([slowDirEntry("base", [fileEntry("a.txt")]).entry])));
+    expect(reject.hidden).toBe(true);
   });
 
   it("rejects a drop of loose files with an explanation instead of queueing them", async () => {

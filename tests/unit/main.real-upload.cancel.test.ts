@@ -4,7 +4,7 @@
 // finish at once and two files upload at a time, so any further file of a batch waits its turn.
 import "fake-indexeddb/auto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { bootMain, el, fakeFolderFile, pickFolder, useFakeClock } from "./helpers/mainHarness";
+import { bootMain, el, fakeFolderFile, pickFolder, selectOnly, useFakeClock } from "./helpers/mainHarness";
 import {
   fetchArchiveUser,
   fetchDraftMetadata,
@@ -49,9 +49,14 @@ const reports = () => vi.mocked(uploadTransferReport).mock.calls.map(([, report]
 /** Lets everything settle that needs no more time, and the summary catch up. */
 const settle = () => vi.advanceTimersByTimeAsync(500);
 
-async function upload(...names: string[]): Promise<void> {
+async function stage(...names: string[]): Promise<void> {
   pickFolder(names.map((name) => fakeFolderFile(name, `base/${name}`, 100)));
   await settle();
+}
+
+/** Uploads just these files of the staged folder. */
+async function upload(...names: string[]): Promise<void> {
+  selectOnly(...names);
   el("upload-all-btn").click();
   await settle();
 }
@@ -120,6 +125,7 @@ afterAll(() => {
 
 describe("Cancel during a real upload", () => {
   it("is on offer until the last of two overlapping uploads ends, but not while its report is sent", async () => {
+    await stage("first.bin", "second.bin");
     await upload("first.bin");
     await upload("second.bin");
     sent.get("first.bin")!.finish();
@@ -137,6 +143,7 @@ describe("Cancel during a real upload", () => {
   });
 
   it("sends none of the files that wait their turn, and reports them as cancelled", async () => {
+    await stage("a1.bin", "a2.bin", "a3.bin", "a4.bin");
     await upload("a1.bin", "a2.bin", "a3.bin", "a4.bin");
     sent.get("a1.bin")!.progress(0.5);
     await cancel();
@@ -156,6 +163,7 @@ describe("Cancel during a real upload", () => {
   });
 
   it("leaves an upload alone that starts after it, even while the cancelled one is still stopping", async () => {
+    await stage("lingering1.bin", "lingering2.bin", "b3.bin", "c1.bin", "c2.bin", "c3.bin");
     await upload("lingering1.bin", "lingering2.bin", "b3.bin");
     await cancel();
     expect(badges("lingering1.bin", "lingering2.bin", "b3.bin")).toEqual(["Uploading", "Uploading", "Cancelled"]);
@@ -173,13 +181,14 @@ describe("Cancel during a real upload", () => {
       await settle();
     }
     expect(badges("c1.bin", "c2.bin", "c3.bin")).toEqual(["Done", "Done", "Done"]);
-    expect(el("progress-footer-left").textContent).toBe("3 done, 7 cancelled");
+    expect(el("progress-footer-left").textContent).toBe("3 done, 3 cancelled");
     expect(sent.has("b3.bin")).toBe(false);
     expect(reports()).toHaveLength(5);
     expect(el("cancel-all-btn").hidden).toBe(true);
   });
 
   it("stops every upload that is running", async () => {
+    await stage("d1.bin", "d2.bin", "d3.bin", "e1.bin", "e2.bin", "e3.bin");
     await upload("d1.bin", "d2.bin", "d3.bin");
     await upload("e1.bin", "e2.bin", "e3.bin");
     await cancel();
@@ -191,8 +200,10 @@ describe("Cancel during a real upload", () => {
   });
 
   it("does not count a file that a Reset already dropped while it waited its turn", async () => {
+    await stage("f1.bin", "f2.bin", "f3.bin");
     await upload("f1.bin", "f2.bin", "f3.bin");
     el("reset-all-btn").click();
+    await stage("g1.bin", "g2.bin", "g3.bin");
     await upload("g1.bin", "g2.bin", "g3.bin");
     await cancel();
     expect(el("progress-footer-left").textContent).toBe("3 cancelled");

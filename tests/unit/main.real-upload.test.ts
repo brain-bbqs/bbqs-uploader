@@ -6,7 +6,7 @@
 // non-Error), and a mid-batch Reset with its late hash/upload stragglers.
 import "fake-indexeddb/auto";
 import { beforeAll, describe, expect, it, vi, type MockInstance } from "vitest";
-import { bootMain, el, fakeFolderFile, pickFolder } from "./helpers/mainHarness";
+import { bootMain, el, fakeFolderFile, pickFolder, selectOnly } from "./helpers/mainHarness";
 import {
   fetchArchiveUser,
   listIncomingDandisets,
@@ -187,6 +187,11 @@ describe("a real (non-mock) upload batch", () => {
       fakeFolderFile("can0.bin", "base/can0.bin", 50),
       fakeFolderFile("empty.bin", "base/empty.bin", 0),
       fakeFolderFile("unlucky.bin", "base/unlucky.bin", 13),
+      // Left for the later batches.
+      fakeFolderFile("eta.bin", "base/eta.bin", 1000),
+      fakeFolderFile("r1.bin", "base/r1.bin", 10_000_000),
+      fakeFolderFile("r2.bin", "base/r2.bin", 20_000_000),
+      fakeFolderFile("r3.bin", "base/r3.bin", 30_000_000),
     ]);
     await vi.waitFor(() => {
       expect(el("remote-banner-title").textContent).toBe("Nothing uploaded yet");
@@ -196,6 +201,7 @@ describe("a real (non-mock) upload batch", () => {
   });
 
   it("tallies every outcome across the batch", async () => {
+    selectOnly("ok1.bin", "ok2.bin", "bad1.bin", "bad2.bin", "can1.bin", "can0.bin", "empty.bin", "unlucky.bin");
     el("upload-all-btn").click();
     // Six plannable files reach the pool; empty.bin (planParts throws an Error) and
     // unlucky.bin (planParts throws a string) reject up front instead.
@@ -243,10 +249,10 @@ describe("a real (non-mock) upload batch", () => {
 
   it("shows a concrete ETA once the hash phase has warmed up past its estimating window", async () => {
     vi.mocked(uploadTransferReport).mockRejectedValueOnce(new Error("report refused"));
-    pickFolder([fakeFolderFile("eta.bin", "base2/eta.bin", 1000)]);
-    await vi.waitFor(() => {
-      expect(el("upload-all-btn").textContent).toContain("Upload 1 file (");
-    });
+    // What the first batch took is not on offer again.
+    el("select-all-btn").click();
+    expect(el("upload-all-btn").textContent).toContain("Upload 4 files (");
+    selectOnly("eta.bin");
     el("upload-all-btn").click();
     await vi.waitFor(() => {
       expect(hashCalls.some((c) => c.file.name === "eta.bin")).toBe(true);
@@ -287,14 +293,8 @@ describe("a real (non-mock) upload batch", () => {
   });
 
   it("Reset mid-batch reports on it once, abandons the queue and ignores every straggler", async () => {
-    pickFolder([
-      fakeFolderFile("r1.bin", "base3/r1.bin", 10_000_000),
-      fakeFolderFile("r2.bin", "base3/r2.bin", 20),
-      fakeFolderFile("r3.bin", "base3/r3.bin", 30),
-    ]);
-    await vi.waitFor(() => {
-      expect(el("upload-all-btn").textContent).toContain("Upload 3 files (");
-    });
+    el("select-all-btn").click(); // all that is left: r1.bin, r2.bin and r3.bin
+    expect(el("upload-all-btn").textContent).toContain("Upload 3 files (");
     el("upload-all-btn").click();
     await vi.waitFor(() => {
       expect(hashCalls.filter((c) => ["r1.bin", "r2.bin", "r3.bin"].includes(c.file.name))).toHaveLength(3);
@@ -329,10 +329,10 @@ describe("a real (non-mock) upload batch", () => {
     expect(report.summary).toMatchObject({ filesTotal: 12, filesDone: 3, filesErrored: 4 });
     expect(report.files).toHaveLength(12);
     const [r1, r2, r3] = report.files.slice(9);
-    expect(r1).toMatchObject({ path: "sourcedata/raw/base3/r1.bin", status: "pending", checksum: { MBps: 0 } });
+    expect(r1).toMatchObject({ path: "sourcedata/raw/base/r1.bin", status: "pending", checksum: { MBps: 0 } });
     expect(r1.upload).toMatchObject({ MBps: 2.5 }); // 5 MB in 2 seconds
-    expect(r2).toMatchObject({ path: "sourcedata/raw/base3/r2.bin", status: "pending", checksum: null, upload: null });
-    expect(r3).toMatchObject({ path: "sourcedata/raw/base3/r3.bin", status: "pending", checksum: null, upload: null });
+    expect(r2).toMatchObject({ path: "sourcedata/raw/base/r2.bin", status: "pending", checksum: null, upload: null });
+    expect(r3).toMatchObject({ path: "sourcedata/raw/base/r3.bin", status: "pending", checksum: null, upload: null });
     // r1's upload was cut short and r2's scan never finished: neither shows up in the next batch's
     // totals, and r2 is not uploaded after all.
     expect(el("progress-footer-left").textContent).toBe("");

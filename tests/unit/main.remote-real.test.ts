@@ -215,26 +215,32 @@ describe("real archive listings", () => {
     });
   });
 
-  it("skips the archive check for drops made while Compare with EMBER is off", async () => {
+  it("skips the archive check while Compare with EMBER is off, and checks the next folder again", async () => {
     const toggle = el<HTMLInputElement>("remote-check-toggle");
     toggle.checked = false;
     toggle.dispatchEvent(new Event("change"));
     expect(el("remote-banner").hidden).toBe(true);
 
     const callsBefore = listingCalls.length;
-    pickFolder([fakeFolderFile("z.bin", "staged2/z.bin", 3)]);
-    await vi.waitFor(() => {
-      expect(rowTitles()).toContain("sourcedata/raw/staged2/z.bin");
-    });
+    const select = el<HTMLSelectElement>("dandiset-id");
+    select.value = "000123";
+    select.dispatchEvent(new Event("change"));
+    await settle();
     expect(listingCalls).toHaveLength(callsBefore);
     expect(el("remote-banner").hidden).toBe(true);
+
+    el("reset-all-btn").click();
+    await listingCallAfter(() => pickFolder([fakeFolderFile("z.bin", "staged2/z.bin", 3)]));
+    expect(rowTitles()).toEqual(["sourcedata/raw/staged2/z.bin"]);
+    expect(el("remote-banner").hidden).toBe(false);
   });
 
   it("chunks the rendering of large drops and large browse listings", async () => {
-    pickFolder(Array.from({ length: 200 }, (_, i) => fakeFolderFile(`f${i}.bin`, `big/f${i}.bin`, 1)));
-    await vi.waitFor(() => {
-      expect(document.querySelectorAll("#file-list .file-item")).toHaveLength(203);
-    });
+    el("reset-all-btn").click();
+    await listingCallAfter(() =>
+      pickFolder(Array.from({ length: 200 }, (_, i) => fakeFolderFile(`f${i}.bin`, `big/f${i}.bin`, 1))),
+    );
+    expect(document.querySelectorAll("#file-list .file-item")).toHaveLength(200);
 
     el("reset-all-btn").click();
     expect(document.querySelectorAll("#file-list .file-item")).toHaveLength(0);

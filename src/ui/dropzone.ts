@@ -67,6 +67,8 @@ const REJECT_LOOSE_FILES =
   "Individual files can't be uploaded on their own.\n\nDrop the folder that contains them instead.";
 const REJECT_UNSUPPORTED_DROP = "This browser can't read dropped folders; use the browse button instead.";
 const REJECT_EMPTY_FOLDER = "That folder contains no uploadable files.";
+const REJECT_UNREADABLE_FOLDER =
+  "That folder couldn't be read.\n\nCheck that you can open everything in it, then drop it again.";
 
 function readAllEntries(reader: FileSystemDirectoryReaderLike): Promise<FileSystemEntryLike[]> {
   return new Promise((resolve, reject) => {
@@ -85,8 +87,13 @@ function readAllEntries(reader: FileSystemDirectoryReaderLike): Promise<FileSyst
   });
 }
 
-async function walkEntry(entry: FileSystemEntryLike, relativeDir: string, out: DroppedFile[]): Promise<void> {
-  if (isIgnoredName(entry.name)) return;
+async function walkEntry(
+  entry: FileSystemEntryLike,
+  relativeDir: string,
+  out: DroppedFile[],
+  isWanted: () => boolean,
+): Promise<void> {
+  if (!isWanted() || isIgnoredName(entry.name)) return;
   if (entry.isFile) {
     const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntryLike).file(resolve, reject));
     out.push({ file, relativePath: relativeDir });
@@ -95,18 +102,16 @@ async function walkEntry(entry: FileSystemEntryLike, relativeDir: string, out: D
     const children = await readAllEntries(dirEntry.createReader());
     const nextDir = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
     for (const child of children) {
-      await walkEntry(child, nextDir, out);
+      await walkEntry(child, nextDir, out, isWanted);
     }
   }
 }
 
 /**
- * Resolves a drop to the single base folder it carries, or null when it holds no folder at all
- * (loose files only, or a browser without webkitGetAsEntry). The base folder's own name is the
- * first segment of every returned relativePath — its contents land under
- * sourcedata/raw/<folderName>/ — and anything dropped alongside the folder is ignored.
+ * Finds the single base folder a drop carries, or null when it holds no folder at all (loose files
+ * only, or a browser without webkitGetAsEntry). Anything dropped alongside the folder is ignored.
  */
-async function collectDroppedFolder(dataTransfer: DataTransfer): Promise<AcceptedFolder | null> {
+function findDroppedFolder(dataTransfer: DataTransfer): FileSystemDirectoryEntryLike | null {
   const entries = Array.from(dataTransfer.items)
     // The DOM types declare webkitGetAsEntry unconditionally, but older browsers genuinely
     // lack it, and without it a drop can't be told apart from loose files — so it's rejected.
@@ -114,10 +119,18 @@ async function collectDroppedFolder(dataTransfer: DataTransfer): Promise<Accepte
     .map((item) => (item.kind === "file" ? (item.webkitGetAsEntry?.() as FileSystemEntryLike | null) : null))
     .filter((e): e is FileSystemEntryLike => !!e);
   const folder = entries.find((e) => e.isDirectory) as FileSystemDirectoryEntryLike | undefined;
-  if (!folder || isIgnoredName(folder.name)) return null;
+  return folder && !isIgnoredName(folder.name) ? folder : null;
+}
+
+/**
+ * Reads a dropped folder. Its own name is the first segment of every returned relativePath, as its
+ * contents land under sourcedata/raw/<folderName>/. Stops early, with only a part of it, once
+ * `isWanted` says no: reading on would slow down the folder that has replaced it.
+ */
+async function readFolder(folder: FileSystemDirectoryEntryLike, isWanted: () => boolean): Promise<AcceptedFolder> {
   const out: DroppedFile[] = [];
   for (const child of await readAllEntries(folder.createReader())) {
-    await walkEntry(child, folder.name, out);
+    await walkEntry(child, folder.name, out, isWanted);
   }
   return { folderName: folder.name, entries: out };
 }
@@ -155,26 +168,40 @@ export function initDropzone(els: UploaderElements, onFolder: (folder: AcceptedF
     onFolder(folder);
   }
 
+  // Reading a large dropped folder takes a while, with the dropzone still in place. Another folder
+  // dropped or picked in that time replaces it, whichever of the two is read first.
+  let folderSeq = 0;
+
   // The dropzone accepts exactly one thing, a folder, so clicking anywhere on it opens the folder
   // picker; the binding also installs the page-level guard against a drop that misses the zone.
   bindDropzone(els.dropzone, {
     input: els.folderInput,
     browseButton: els.browseFolderBtn,
-    onPick: (files) => accept(folderFromFileList(files)),
+    onPick: (files) => {
+      folderSeq++;
+      accept(folderFromFileList(files));
+    },
     onDrop: (dataTransfer) => {
-      // DataTransfer items are only readable synchronously during the event; snapshot what the
-      // rejection message needs before the async folder walk starts.
-      const hadItems = dataTransfer.items.length > 0 || dataTransfer.files.length > 0;
-      const hasEntrySupport = Array.from(dataTransfer.items).some(
-        (item) => typeof item.webkitGetAsEntry === "function",
-      );
-      void collectDroppedFolder(dataTransfer).then((folder) => {
-        if (folder) {
-          accept(folder);
-        } else if (hadItems) {
-          showReject(hasEntrySupport ? REJECT_LOOSE_FILES : REJECT_UNSUPPORTED_DROP);
-        }
-      });
+      const dropped = findDroppedFolder(dataTransfer);
+      if (dropped) {
+        const seq = ++folderSeq;
+        const isLatest = () => seq === folderSeq;
+        els.dropzoneReject.hidden = true; // or a message about an earlier drop would seem to be about this one
+        readFolder(dropped, isLatest).then(
+          (folder) => {
+            if (isLatest()) accept(folder);
+          },
+          (e: unknown) => {
+            console.warn("Could not read the dropped folder:", e);
+            if (isLatest()) showReject(REJECT_UNREADABLE_FOLDER);
+          },
+        );
+      } else if (dataTransfer.items.length > 0 || dataTransfer.files.length > 0) {
+        const hasEntrySupport = Array.from(dataTransfer.items).some(
+          (item) => typeof item.webkitGetAsEntry === "function",
+        );
+        showReject(hasEntrySupport ? REJECT_LOOSE_FILES : REJECT_UNSUPPORTED_DROP);
+      }
     },
   });
 }
