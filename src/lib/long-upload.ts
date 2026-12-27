@@ -15,9 +15,6 @@ export const LONG_UPLOAD = {
 const HOUR = 60 * 60;
 const DAY = 24 * HOUR;
 
-export const STALLED_UPLOAD_MESSAGE =
-  "Nothing has been sent for more than 2 minutes. Check your connection, and the drive your files are on.";
-
 export interface StallWatch {
   /** Something was sent at `now`. */
   sent(now: number): void;

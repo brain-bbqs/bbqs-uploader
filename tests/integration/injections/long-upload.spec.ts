@@ -24,6 +24,10 @@ for (const { theme, width, param } of [
     if (param === "stalled_upload") {
       await expect(hint).toContainText("Nothing has been sent for more than 2 minutes.", { timeout: 30000 });
       await expect(hint.getByRole("button")).toBeHidden();
+      await expect(hint.getByRole("link", { name: "helpdesk" })).toHaveAttribute(
+        "href",
+        /^https:\/\/github\.com\/orgs\/brain-bbqs\/discussions\/new\?/,
+      );
       await expect(note).toBeHidden();
     } else {
       await expect(note.locator("strong")).toHaveText("About 2 hours left", { timeout: 30000 });

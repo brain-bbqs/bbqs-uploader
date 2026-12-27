@@ -48,13 +48,7 @@ import {
 import { createHashPool } from "./lib/etag-worker";
 import { openChecksumCache, checksumCacheKey } from "./lib/checksum-cache";
 import { planParts } from "./lib/etag";
-import {
-  batchTimeLeft,
-  createLongUploadNote,
-  createStallWatch,
-  STALLED_UPLOAD_MESSAGE,
-  type TimeLeft,
-} from "./lib/long-upload";
+import { batchTimeLeft, createLongUploadNote, createStallWatch, type TimeLeft } from "./lib/long-upload";
 import {
   createSlowTransferMonitor,
   SLOW_TRANSFER,
@@ -563,9 +557,7 @@ function updateProgressSummary(): void {
   els.progressFooterMid.textContent = counts.replaced ? `${counts.replaced} replaced` : "";
   const slow = currentSlowTransfer();
   const stalled = isUploadStalled();
-  renderTransferHint(stalled ? STALLED_UPLOAD_MESSAGE : slow && slowTransferMessage(slow));
-  // The tips are about speed, which is not what a stalled upload lacks.
-  els.slowTransferBtn.hidden = stalled;
+  renderTransferHint(slow && slowTransferMessage(slow), stalled);
   const time = longUploadNote.update(currentTimeLeft());
   renderLongUploadNote(stalled ? null : time);
 }
@@ -631,10 +623,17 @@ function phaseProgress(): Record<TransferSide, PhaseProgress> {
   };
 }
 
-function renderTransferHint(message: string | null): void {
-  els.slowTransferHint.hidden = message === null;
-  // Written only when it changes, or a screen reader would start over at every update.
-  if (message !== null && els.slowTransferText.textContent !== message) els.slowTransferText.textContent = message;
+function renderTransferHint(slowMessage: string | null, stalled: boolean): void {
+  // Everything is written only when it changes, or a screen reader would start over at every update.
+  const setHidden = (el: HTMLElement, hidden: boolean): void => {
+    if (el.hidden !== hidden) el.hidden = hidden;
+  };
+  setHidden(els.slowTransferHint, !slowMessage && !stalled);
+  setHidden(els.stalledUploadText, !stalled);
+  setHidden(els.slowTransferText, stalled);
+  // The tips are about speed, which is not what a stalled upload lacks.
+  setHidden(els.slowTransferBtn, stalled);
+  if (slowMessage && els.slowTransferText.textContent !== slowMessage) els.slowTransferText.textContent = slowMessage;
 }
 
 function renderLongUploadNote(time: string | null): void {
@@ -692,6 +691,8 @@ initWhatsNew(els.whatsNew, { changelog });
 // theme override before first paint, so the toggle only has to flip and persist it.
 initThemeToggle(els.themeToggle, { storageKey: THEME_KEY });
 
+// The same place to ask for help as in the tips.
+els.helpdeskLink.href = els.consultationLink.href;
 for (const opener of [els.speedTipsBtn, els.slowTransferBtn]) {
   opener.addEventListener("click", () => els.speedTipsModal.showModal());
 }

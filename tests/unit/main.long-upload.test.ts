@@ -29,13 +29,14 @@ let uploads: { onProgress: (bytesDone: number) => void; finish: (outcome: Upload
 // The real upload can be waiting to try a part again, and notices a Cancel only after that.
 let abortTakesMs = 0;
 
-/** The visible text of the note, or null when it is hidden. */
-function note(): string | null {
-  const lines = Array.from(el("long-upload-note").querySelectorAll<HTMLElement>("strong, span"));
-  if (el("long-upload-note").hidden) return null;
-  return lines.flatMap((line) => (line.hidden ? [] : [line.textContent])).join(". ");
+/** The visible text of a message, or null when it is hidden. */
+function textOf(message: HTMLElement, separator: string): string | null {
+  if (message.hidden) return null;
+  const lines = Array.from(message.querySelectorAll<HTMLElement>("strong, span"));
+  return lines.flatMap((line) => (line.hidden ? [] : [line.textContent.trim().replace(/\s+/g, " ")])).join(separator);
 }
-const hint = () => (el("slow-transfer-hint").hidden ? null : el("slow-transfer-text").textContent);
+const note = () => textOf(el("long-upload-note"), ". ");
+const hint = () => textOf(el("slow-transfer-hint"), " ");
 
 /** Moves the file along at a steady speed, a step a second, and returns how far it got. */
 async function runAt(bytesPerSec: number, seconds: number, from: number, report: (bytesDone: number) => void) {
@@ -126,6 +127,8 @@ it("says so when nothing is sent, instead of the note, until something is", asyn
   await vi.advanceTimersByTimeAsync(3000);
   expect(hint()).toContain(STALLED);
   expect(note()).toBeNull();
+  expect(hint()).toContain("If the issue persists, please contact our helpdesk.");
+  expect(el<HTMLAnchorElement>("helpdesk-link").href).toBe(el<HTMLAnchorElement>("consultation-link").href);
   expect(el("slow-transfer-btn").hidden).toBe(true);
 
   // A part that starts over takes back what it sent, which sends nothing.
