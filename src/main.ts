@@ -766,10 +766,10 @@ function updateUploadGate(): void {
   els.uploadAllBtn.disabled = uploadBlocked();
 }
 
-// Reflects the human-subjects state onto the warning banner (below the speed tips): hidden for
-// ordinary datasets, the full scary warning with its "I confirm" button for an unconfirmed
-// human-subjects dataset, or a slimmed "confirmed" notice once confirmed this session. The gate's
-// onChange then re-applies the upload gate and the folder card's visibility.
+// Reflects the human-subjects state onto the warning banner (below the "Tips for faster uploads"
+// link): hidden for ordinary datasets, the full scary warning with its "I confirm" button for an
+// unconfirmed human-subjects dataset, or a slimmed "confirmed" notice once confirmed this session.
+// The gate's onChange then re-applies the upload gate and the folder card's visibility.
 function renderHumanSubjectsBanner(): void {
   humanSubjectsGate.render(els.dandisetId.value, humanSubjectsRequired && !!els.dandisetId.value);
 }

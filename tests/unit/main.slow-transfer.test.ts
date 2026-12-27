@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
-// Boots src/main.ts with the recommendations card minimized and runs real (non-mock) batches at a
-// slow, steady speed, to see the slow-transfer hint come and go: for the scan, for the upload, on
-// "Cancel" and on "Reset". The hash pool and the per-file upload are fakes that move only when the
-// test says so, on fake timers. When exactly a transfer counts as slow is covered by
-// slow-transfer.test.ts.
+// Boots src/main.ts and runs real (non-mock) batches at a slow, steady speed, to see the slow-
+// transfer hint come and go: for the scan, for the upload, on "Cancel" and on "Reset". The hash
+// pool and the per-file upload are fakes that move only when the test says so, on fake timers. When
+// exactly a transfer counts as slow is covered by slow-transfer.test.ts.
 import "fake-indexeddb/auto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { bootMain, el, fakeFolderFile, flushMicrotasks, pickFolder, useFakeClock } from "./helpers/mainHarness";
