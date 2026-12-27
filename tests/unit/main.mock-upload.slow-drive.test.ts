@@ -23,7 +23,7 @@ afterAll(() => {
 
 it("scans the mock files at the speed of the hint, with the hours that this leaves at least", async () => {
   el("upload-all-btn").click();
-  await vi.advanceTimersByTimeAsync(60_000);
+  await vi.advanceTimersByTimeAsync(20_000);
   expect(el("slow-transfer-hint").hidden).toBe(false);
   expect(el("slow-transfer-text").textContent).toContain("Your files are being read at about 30 MB/s.");
   // Four files of 50 GB, which are read at the same time and still have to be uploaded after that.

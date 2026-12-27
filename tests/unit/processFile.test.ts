@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { queueFileRow, uploadFile } from "../../src/ui/processFile";
 import { uploadBlob, findExistingAsset, createOrReplaceAsset } from "../../src/lib/upload-pipeline";
 import { ApiError, diagnoseCors, type ArchiveConfig } from "@brain-bbqs/ember-client";
+import { UNREADABLE_FILE_MESSAGE } from "../../src/lib/errors";
 import type { HashJob } from "../../src/ui/processFile";
 
 vi.mock("../../src/lib/upload-pipeline");
@@ -198,6 +199,22 @@ describe("uploadFile", () => {
     expect(badgeOf(row)).toBe("Error");
     expect(statusOf(row)).toBe("Permission denied: your account cannot edit this dandiset.");
     expect(active.size).toBe(0);
+    expect(diagnoseCorsMock).not.toHaveBeenCalled();
+  });
+
+  it("says that the file cannot be read, whatever failed because of it", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const gone = new File([new Uint8Array(10)], "clip.mp4");
+    vi.spyOn(gone, "slice").mockReturnValue({
+      arrayBuffer: () => Promise.reject(new DOMException("gone", "NotFoundError")),
+    } as unknown as Blob);
+    for (const failure of [new Error("Network error during S3 part upload."), new ApiError("Network error", 0)]) {
+      uploadBlobMock.mockRejectedValueOnce(failure);
+      const { row, path } = makeRowAndPath();
+      expect(await uploadFile(row, gone, path, cfg, new Set(), hashJob())).toBe("error");
+      expect(badgeOf(row)).toBe("Error");
+      expect(statusOf(row)).toBe(UNREADABLE_FILE_MESSAGE);
+    }
     expect(diagnoseCorsMock).not.toHaveBeenCalled();
   });
 

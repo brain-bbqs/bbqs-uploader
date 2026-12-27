@@ -10,7 +10,7 @@ import {
 import { createFileRow, type FileRow } from "./fileRow";
 import type { SessionConfig } from "../lib/session";
 import { uploadBlob, findExistingAsset, createOrReplaceAsset } from "../lib/upload-pipeline";
-import { UPLOADER_MESSAGES } from "../lib/errors";
+import { UNREADABLE_FILE_MESSAGE, UPLOADER_MESSAGES } from "../lib/errors";
 
 export type UploadOutcome = "blocked" | "cancelled" | "error" | "replaced" | "done";
 
@@ -117,15 +117,31 @@ export async function uploadFile(
     // of reach for Cancel and Reset once the controller is dropped below.
     abort.abort();
     onUploadProgress?.(file.size);
-    await reportUploadError(e, row, cfg);
+    await reportUploadError(e, row, file, cfg);
     return "error";
   } finally {
     activeUploads.delete(abort);
   }
 }
 
-async function reportUploadError(e: unknown, row: FileRow, cfg: ArchiveConfig): Promise<void> {
+// A browser stops reading a chosen file for good once it changed on the drive or is gone. What fails
+// because of that, like a scan, a request or the archive's check, does not say so itself.
+async function isReadable(file: File): Promise<boolean> {
+  try {
+    await file.slice(0, 1).arrayBuffer();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function reportUploadError(e: unknown, row: FileRow, file: File, cfg: ArchiveConfig): Promise<void> {
   row.setBadge("Error", "err");
+  console.error(e);
+  if (!(await isReadable(file))) {
+    row.setStatus(UNREADABLE_FILE_MESSAGE, "err");
+    return;
+  }
   let msg = friendlyError(e, UPLOADER_MESSAGES);
   if (e instanceof ApiError && e.status === 0) {
     try {
@@ -135,5 +151,4 @@ async function reportUploadError(e: unknown, row: FileRow, cfg: ArchiveConfig): 
     }
   }
   row.setStatus(msg, "err");
-  console.error(e);
 }

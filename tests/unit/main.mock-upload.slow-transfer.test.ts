@@ -32,7 +32,7 @@ it("sends the mock files at the speed of the hint, with the hours that this leav
   expect(el("slow-transfer-hint").hidden).toBe(true);
   expect(el("long-upload-note").hidden).toBe(true);
 
-  await vi.advanceTimersByTimeAsync(PHASE_MS + 60_000);
+  await vi.advanceTimersByTimeAsync(PHASE_MS + 20_000);
   expect(el("slow-transfer-hint").hidden).toBe(false);
   expect(el("slow-transfer-text").textContent).toBe(
     "Your upload is running at about 4.0 MB/s, much slower than your drive can read. A wired or faster internet connection may help.",
