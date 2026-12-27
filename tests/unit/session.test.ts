@@ -205,6 +205,17 @@ describe("with the app open in two tabs", () => {
     expect(await settle(sessionFetch(second.cfg, "/info/"))).toEqual({ token: "at-2" });
   });
 
+  it("stays signed out when the other tab signs out during a renewal", async () => {
+    const storage: { oauth: OAuthTokenSet | null } = { oauth: server.issue() };
+    const [first, second] = [openTab(storage), openTab(storage)];
+    await vi.advanceTimersByTimeAsync(11 * HOUR);
+    const token = second.currentToken();
+    first.signOut();
+    await settle(token);
+    expect(server.refreshes).toBe(1);
+    expect(storage.oauth).toBeNull();
+  });
+
   it("does not sign in again after a sign-out in the other tab", async () => {
     const storage: { oauth: OAuthTokenSet | null } = { oauth: server.issue() };
     const [first, second] = [openTab(storage), openTab(storage)];

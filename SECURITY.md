@@ -154,16 +154,23 @@ the OAuth migration made #16's alert moot; it's the same sink, just renamed.
 
 - Access tokens use `django-oauth-toolkit`'s unconfigured default lifetime
   (~10 hours on the EMBER archive, per its settings). `createCurrentToken()` in
-  `src/lib/session.ts` renews the access token with the `refresh_token`: 60s
-  before it expires, and when the archive refuses it. That happens on every
-  connection check and on every archive request of an upload, so a batch can
-  outlast an access token. In practice a signed-in user isn't prompted to
-  re-authenticate every 10 hours, only when the refresh token itself is
-  invalidated, the user explicitly signs out (which revokes the access token
-  via `/oauth/revoke_token/`), or stored settings are cleared.
+  `src/lib/session.ts` renews the access token with the `refresh_token`, 60s
+  before it expires, on every connection check and on every archive request of
+  an upload and of its transfer reports; those requests also renew it when the
+  archive refuses it. So a batch can outlast an access token, and in practice a
+  signed-in user isn't prompted to re-authenticate every 10 hours, only when
+  the refresh token itself is invalidated, the user explicitly signs out (which
+  revokes the tokens via `/oauth/revoke_token/`), or stored settings are
+  cleared.
 
 - Each refresh token works once, and using it also ends the access token that
   came with it (`ROTATE_REFRESH_TOKEN`, on by default). So renewals never run
   side by side in one tab, a tab whose refresh token was already used by
-  another one takes over the tokens that tab stored, and a sign-out in any tab
-  is final: no other tab renews after it.
+  another one takes over the tokens that tab stored, and tokens are written
+  only at a sign-in, a renewal or a sign-out: saving the picked dataset keeps
+  the stored ones.
+
+- A sign-out in any tab signs out the other ones as well, through the browser's
+  `storage` event, and their running uploads stop at the next archive request.
+  A sign-out during a renewal wins too: the new tokens are neither stored nor
+  used, but they are not revoked either.

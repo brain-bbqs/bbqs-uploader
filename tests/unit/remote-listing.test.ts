@@ -84,6 +84,23 @@ describe("listRemoteFiles", () => {
     expect(Array.from(listing.keys())).toEqual(["sourcedata/raw/ok.mp4"]);
   });
 
+  it("leaves out this app's own transfer reports, but no other file that resembles one", async () => {
+    const kept = [
+      "sourcedata/raw/transfer/transfer-2026.json",
+      "sourcedata/raw/base/.transfer/notes.json",
+      "sourcedata/raw/clip-extractor/one.mp4",
+    ];
+    const paths = ["sourcedata/raw/.transfer/transfer-2026.json", ...kept];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(jsonResponse({ results: paths.map((path) => ({ path, size: 1 })), next: null })),
+    );
+
+    const listing = await listRemoteFiles(cfg);
+
+    expect(Array.from(listing.keys())).toEqual(kept);
+  });
+
   it("propagates API failures instead of returning an empty listing", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("boom", { status: 500 })));
     await expect(listRemoteFiles(cfg)).rejects.toThrow(/500/);

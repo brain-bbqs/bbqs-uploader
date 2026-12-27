@@ -5,7 +5,7 @@
 // is renewed is covered by session.test.ts.
 import "fake-indexeddb/auto";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import type { StoredArchiveSettings } from "@brain-bbqs/ember-client";
+import type { OAuthTokenSet, StoredArchiveSettings } from "@brain-bbqs/ember-client";
 import { bootMain, el, fakeFolderFile, flushMicrotasks, pickFolder } from "./helpers/mainHarness";
 import { createHashPool } from "../../src/lib/etag-worker";
 import { uploadPartWithRetry } from "../../src/lib/s3-upload";
@@ -27,34 +27,42 @@ let issued = 1;
 let accepted: string[] = [];
 let refused: string[] = [];
 let sendParts: (() => void)[] = [];
+let isContentKnown = false;
 
-function answer(method: string, path: string): unknown {
+function answer(method: string, path: string, query: URLSearchParams): unknown {
+  const asked = query.get("path");
+  if (asked?.endsWith("replaced.bin")) return { results: [{ asset_id: "old", path: asked }], next: null };
   if (path === "/dandisets/000123/versions/draft/assets/" && method === "POST") return { asset_id: "a", path: "p" };
   if (path === "/uploads/initialize/") {
     return { upload_id: "u", parts: [{ part_number: 1, size: 10, upload_url: "https://s3.example.org/part" }] };
   }
+  if (path === "/blobs/digest/") return { blob_id: "b" };
   if (path === "/uploads/u/complete/") return { complete_url: "https://s3.example.org/complete", body: "<xml/>" };
   if (path === "/uploads/u/validate/") return { blob_id: "b" };
   return { results: [], next: null };
 }
 
-async function fakeFetch(input: string | URL | Request, init: RequestInit = {}): Promise<Response> {
-  const url = new URL(input instanceof Request ? input.url : input);
-  if (url.pathname.endsWith("/oauth/token/")) {
-    const used = new URLSearchParams(init.body as string).get("refresh_token");
-    if (used !== `rt-${issued}`) return Response.json({ error: "invalid_grant" }, { status: 400 });
-    issued++;
-    valid = `at-${issued}`;
-    validUntil = Date.now() + LIFETIME;
-    return Response.json({ access_token: valid, refresh_token: `rt-${issued}`, expires_in: LIFETIME / 1000 });
+function renewSignIn(body: string): Response {
+  if (new URLSearchParams(body).get("refresh_token") !== `rt-${issued}`) {
+    return Response.json({ error: "invalid_grant" }, { status: 400 });
   }
+  issued++;
+  valid = `at-${issued}`;
+  validUntil = Date.now() + LIFETIME;
+  return Response.json({ access_token: valid, refresh_token: `rt-${issued}`, expires_in: LIFETIME / 1000 });
+}
+
+async function fakeFetch(input: string, { method = "GET", headers, body }: RequestInit = {}): Promise<Response> {
+  const url = new URL(input);
+  if (url.pathname.endsWith("/oauth/token/")) return renewSignIn(body as string);
   if (url.hostname === "s3.example.org") return new Response("");
-  const token = new Headers(init.headers).get("Authorization")?.replace("Bearer ", "");
+  const token = new Headers(headers).get("Authorization")?.replace("Bearer ", "");
   const path = url.pathname.replace(/^\/api/, "");
   if (!token) return Response.json({});
   const isValid = token === valid && Date.now() < validUntil;
-  (isValid ? accepted : refused).push(`${init.method ?? "GET"} ${path} ${token}`);
-  return Response.json(isValid ? answer(init.method ?? "GET", path) : {}, {
+  (isValid ? accepted : refused).push(`${method} ${path} ${token}`);
+  if (isValid && isContentKnown && path === "/uploads/initialize/") return Response.json({}, { status: 409 });
+  return Response.json(isValid ? answer(method, path, url.searchParams) : {}, {
     status: isValid ? 200 : 401,
   });
 }
@@ -66,7 +74,21 @@ async function startUpload(...names: string[]): Promise<void> {
   pickFolder(names.map((name) => fakeFolderFile(name, `base/${name}`, 10)));
   await vi.waitFor(() => expect(el("upload-all-btn").textContent).toContain(`Upload ${names.length} file`));
   el("upload-all-btn").click();
-  await vi.waitFor(() => expect(sendParts).toHaveLength(names.length));
+}
+
+/** Lets the files go on, once each of them has got as far as sending its only part. */
+async function finishSending(files: number): Promise<void> {
+  await vi.waitFor(() => expect(sendParts).toHaveLength(files));
+  for (const send of sendParts) send();
+}
+
+const partsReached = (files: number) => vi.waitFor(() => expect(sendParts).toHaveLength(files));
+
+/** Another tab changes what is stored. */
+function storeElsewhere(oauth?: OAuthTokenSet): void {
+  const newValue = JSON.stringify({ dandisetId: "000123", oauth });
+  localStorage.setItem(STORAGE_KEY, newValue);
+  window.dispatchEvent(new StorageEvent("storage", { key: STORAGE_KEY, newValue }));
 }
 
 const signIn = () => (JSON.parse(localStorage.getItem(STORAGE_KEY)!) as StoredArchiveSettings).oauth;
@@ -101,22 +123,53 @@ afterAll(() => {
 
 it("finishes the files of a batch that takes longer than the sign-in lasts", async () => {
   await startUpload("first.bin", "second.bin");
+  await partsReached(2);
   vi.setSystemTime(Date.now() + LIFETIME + HOUR);
-  sendParts[0]();
-  sendParts[1]();
+  await finishSending(2);
   await vi.waitFor(() => expect(el("progress-footer-left").textContent).toBe("2 done"));
   expect(refused).toEqual([]);
   expect(accepted).toContain("POST /uploads/u/complete/ at-2");
   expect(signIn()).toMatchObject({ accessToken: "at-2", refreshToken: "rt-2" });
 });
 
-it("asks to sign in again for a file that is finished after a sign-out", async () => {
-  await startUpload("third.bin");
-  el("oauth-signout-btn").click();
+it("replaces a file with the renewed sign-in", async () => {
+  await startUpload("replaced.bin");
+  await partsReached(1);
+  vi.setSystemTime(Date.now() + LIFETIME + HOUR);
+  await finishSending(1);
+  await vi.waitFor(() => expect(el("progress-footer-mid").textContent).toBe("1 replaced"));
+  expect(accepted).toContain("PUT /dandisets/000123/versions/draft/assets/old/ at-3");
+  expect(refused).toEqual([]);
+});
+
+it("tries again with a new sign-in when the old one ends before its time", async () => {
+  isContentKnown = true;
+  validUntil = 0;
+  await startUpload("known.bin");
+  await vi.waitFor(() => expect(el("progress-footer-left").textContent).toBe("3 done"));
+  expect(refused.at(-1)).toContain("at-3");
+  expect(accepted).toContain("POST /blobs/digest/ at-4");
+  isContentKnown = false;
+});
+
+it("keeps the sign-in that another tab renewed when a dataset is picked", async () => {
+  const renewed = { accessToken: "at-5", refreshToken: "rt-5", expiresAt: Date.now() + LIFETIME };
+  storeElsewhere(renewed);
+  el("dandiset-id").dispatchEvent(new Event("change"));
   await flushMicrotasks();
-  sendParts[0]();
-  await vi.waitFor(() => expect(el("progress-footer-left").textContent).toBe("2 done, 1 error"));
+  expect(signIn()).toEqual(renewed);
+});
+
+it("ends the uploads when another tab signs out, also if someone else signs in there", async () => {
+  await startUpload("last.bin");
+  await partsReached(1);
+  storeElsewhere();
+  expect(el("oauth-signed-in").hidden).toBe(true);
+  storeElsewhere({ accessToken: "someone-else", refreshToken: "rt-else", expiresAt: Date.now() + 2 * LIFETIME });
+  accepted = [];
+  await finishSending(1);
+  await vi.waitFor(() => expect(el("progress-footer-left").textContent).toBe("3 done, 1 error"));
   expect(el("file-list").textContent).toContain("Authentication failed: please sign in again.");
-  expect(signIn()).toBeUndefined();
-  expect(issued).toBe(2);
+  expect(accepted).toEqual([]);
+  expect(refused).toEqual([]);
 });
