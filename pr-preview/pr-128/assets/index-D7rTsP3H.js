@@ -25,8 +25,8 @@ Drop the folder that contains them instead.`,uo=`This browser can't read dropped
 
 #### 🐛 Bug Fix
 
-- Kept the sign-in alive during an upload, so files no longer fail when a batch takes longer than a sign-in lasts ([#PRNUM](https://github.com/brain-bbqs/bbqs-uploader/pull/PRNUM))
-- Signing out now ends the sign-in on the archive completely, and in every open tab of the page ([#PRNUM](https://github.com/brain-bbqs/bbqs-uploader/pull/PRNUM))
+- Kept the sign-in alive during an upload, so files no longer fail when a batch takes longer than a sign-in lasts ([#128](https://github.com/brain-bbqs/bbqs-uploader/pull/128))
+- Signing out now ends the sign-in on the archive completely, and in every open tab of the page ([#128](https://github.com/brain-bbqs/bbqs-uploader/pull/128))
 
 ## 1.3.22
 
