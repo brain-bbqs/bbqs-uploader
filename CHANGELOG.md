@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.22
+
+#### 🚀 Enhancement
+
+- Added a note with the time left to uploads that take more than an hour, which asks to keep the tab open and the computer awake, and a message when nothing has been sent for two minutes ([#PRNUM](https://github.com/brain-bbqs/bbqs-uploader/pull/PRNUM))
+
 ## 1.3.21
 
 #### 🚀 Enhancement

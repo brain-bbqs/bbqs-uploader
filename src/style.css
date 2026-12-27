@@ -765,6 +765,14 @@
   flex: 1 1 14rem;
 }
 
+/* A quiet line, as it is there for as long as hours are left. */
+.long-upload-note {
+  margin: 0.9rem 0 0;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
 .progress-summary-footer {
   display: grid;
   grid-template-columns: 1fr auto 1fr;

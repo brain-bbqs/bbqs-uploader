@@ -413,3 +413,29 @@ describe("slowTransferMessage", () => {
     );
   });
 });
+
+describe("secondsLeft", () => {
+  const over = { status: "over", bytesLeft: 0 } as const;
+
+  it("follows the average speed, slow or not, and what is left even while nothing moves", () => {
+    const monitor = createSlowTransferMonitor();
+    const check = (now: number, bytesLeft: number) =>
+      monitor.check(now, { drive: over, network: { status: "running", bytesLeft } });
+    check(0, 1000e9);
+    for (let second = 1; second <= 59; second++) {
+      monitor.addBytes(second * 1000, "network", 50e6, 1000e9);
+      check(second * 1000, 1000e9);
+    }
+    expect(monitor.secondsLeft("network")).toBeNull();
+    monitor.addBytes(60_000, "network", 50e6, 1000e9);
+    expect(check(60_000, 1000e9)).toBeNull();
+    expect(monitor.secondsLeft("network")).toBeCloseTo(20_000);
+    expect(monitor.secondsLeft("drive")).toBeNull();
+
+    // The archive already had the next file.
+    check(600_000, 500e9);
+    expect(monitor.secondsLeft("network")).toBeCloseTo(10_000);
+    monitor.check(601_000, { drive: over, network: over });
+    expect(monitor.secondsLeft("network")).toBeNull();
+  });
+});

@@ -67,6 +67,9 @@ export interface SlowTransferMonitor {
   addBytes(now: number, side: TransferSide, bytes: number, fileSize: number): void;
   /** The slow transfer to tell the user about at `now`, if any. */
   check(now: number, progress: Record<TransferSide, PhaseProgress>): SlowTransfer | null;
+  /** How long the phase still took at the last check, at its average speed, slow or not. Null when
+   *  the phase is over, or did not run for long enough to tell. */
+  secondsLeft(side: TransferSide): number | null;
   reset(): void;
 }
 
@@ -93,6 +96,8 @@ function createPhaseMonitor(side: TransferSide, limitBytesPerSec: number, maxSil
   let silentSince: number | null = null;
   let samples: Sample[] = [];
   let slow: SlowPhase | null = null;
+  let average: number | null = null;
+  let left = 0;
   // The time on `clock` up to which the phase had to share the drive with the other one.
   let sharedUntil = 0;
   // All that moved and how long it took, kept after the phase is over. Without what came after a
@@ -107,6 +112,7 @@ function createPhaseMonitor(side: TransferSide, limitBytesPerSec: number, maxSil
     silentSince = null;
     samples = [];
     slow = null;
+    average = null;
     sharedUntil = 0;
   }
 
@@ -124,6 +130,7 @@ function createPhaseMonitor(side: TransferSide, limitBytesPerSec: number, maxSil
     if (elapsedMs < SLOW_TRANSFER.windowMs || moved <= 0) return;
 
     const bytesPerSec = moved / (elapsedMs / 1000);
+    average = bytesPerSec;
     const secondsLeft = bytesLeft / bytesPerSec;
     const largeFileShare = (largeFileBytes - first.largeFileBytes) / moved;
     if (slow) {
@@ -159,6 +166,8 @@ function createPhaseMonitor(side: TransferSide, limitBytesPerSec: number, maxSil
     shareDrive(): void {
       sharedUntil = clock;
     },
+    // Up to date also while nothing moves, as files can be skipped or fail meanwhile.
+    secondsLeft: () => (average === null ? null : left / average),
     /** Whether the measured speed is free of time in which the drive was shared. */
     hadDriveToItself(): boolean {
       return samples.length > 0 && samples[0].time >= sharedUntil;
@@ -186,6 +195,7 @@ function createPhaseMonitor(side: TransferSide, limitBytesPerSec: number, maxSil
         startOver();
         return null;
       }
+      left = bytesLeft;
       silentSince = status === "running" ? (silentSince ?? now) : null;
       evaluate(bytesLeft);
       return slow;
@@ -237,6 +247,7 @@ export function createSlowTransferMonitor(): SlowTransferMonitor {
       };
       return shown;
     },
+    secondsLeft: (side) => phases[side].secondsLeft(),
     reset() {
       phases.drive.reset();
       phases.network.reset();
