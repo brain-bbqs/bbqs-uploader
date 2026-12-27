@@ -219,9 +219,12 @@ describe("the slow-transfer hint", () => {
     expect(hint().hidden).toBe(false);
 
     uploads[0].finish("done");
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(1000);
+    const speed = el("progress-upload-rate").textContent;
+    await vi.advanceTimersByTimeAsync(9000);
     expect(el("progress-footer-left").textContent).toBe("1 done");
     expect(hint().hidden).toBe(false);
+    expect(el("progress-upload-rate").textContent).toBe(speed); // the wait does not count as a slow upload
     el("reset-all-btn").click();
     await flushMicrotasks();
   });

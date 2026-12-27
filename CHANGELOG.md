@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.37
+
+#### 🏠 Internal
+
+- Moved the speed and the time left of the scan and the upload into a module of its own with direct tests, and the drawing of their progress bars into another one, so that the preview of an upload in Storybook shows the page's own code and markup as well ([#139](https://github.com/brain-bbqs/bbqs-uploader/pull/139))
+
 ## 1.3.36
 
 #### 🚀 Enhancement

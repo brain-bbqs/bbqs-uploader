@@ -1,12 +1,5 @@
 import "./style.css";
-import {
-  bytesPerSecToMBps,
-  errorMessage,
-  friendlyEta,
-  humanSize,
-  InterruptedError,
-  isInterruption,
-} from "@brain-bbqs/utils";
+import { bytesPerSecToMBps, errorMessage, humanSize, InterruptedError, isInterruption } from "@brain-bbqs/utils";
 import {
   bindAccountMenu,
   createHumanSubjectsGate,
@@ -31,6 +24,7 @@ import {
 } from "@brain-bbqs/ember-client";
 import { getElements } from "./ui/elements";
 import { initDropzone, type AcceptedFolder } from "./ui/dropzone";
+import { renderPhaseBar, type PhaseBarElements } from "./ui/phaseBar";
 import { queueFileRow, showFileError, uploadFile, type HashJob } from "./ui/processFile";
 import { renderRemoteBanner, type RemoteBannerState } from "./ui/remoteBanner";
 import {
@@ -68,6 +62,7 @@ import { openChecksumCache, checksumCacheKey } from "./lib/checksum-cache";
 import { planParts } from "./lib/etag";
 import { runUploads, sortForScan } from "./lib/batch-order";
 import { createLongUploadNote, createStallWatch } from "./lib/long-upload";
+import { newRateTracker, updateRate, type RateTracker } from "./lib/progress-rate";
 import { createTimeLeftEstimate, type TimeLeft } from "./lib/time-left";
 import {
   createSlowTransferMonitor,
@@ -120,7 +115,7 @@ let addedFiles = 0;
 // A batch can have plenty of large files still to be scanned while only a couple of small ones have
 // started transferring; using the batch-wide flag as the rate tracker's "is anything active"
 // signal would treat that lull as real (near-zero) throughput and decay the ETA toward
-// nonsense instead of freezing it the way a genuine stall does (see `stopped` in renderPhaseBar).
+// nonsense instead of freezing it the way a genuine stall does (see `stopped` in progress-rate.ts).
 const uploadingFiles = new Set<File>();
 // Bumped by every Reset. Files a running batch had in flight still settle after one, when everything
 // above and below may already belong to the next batch, so a batch checks this before it acts. So does
@@ -211,9 +206,8 @@ function registerHashJob(
       // Surfaced again (and handled) once uploadFile awaits this same promise; a cancelled scan
       // keeps its badge so the row doesn't silently look untouched. Its bytes are deliberately
       // left uncredited (unlike the success path above): crediting them would jump the summary
-      // bar straight to "done" instead of freezing where the cancel actually landed. See
-      // renderPhaseBar's `stopped` handling for how the rate/ETA still stop climbing once nothing
-      // is left in flight.
+      // bar straight to "done" instead of freezing where the cancel actually landed. See `stopped`
+      // in progress-rate.ts for how the rate/ETA still stop climbing once nothing is left in flight.
       if (isInterruption(e)) {
         row.setBadge("Cancelled", "warn");
       } else {
@@ -374,34 +368,6 @@ function ensureTicker(): void {
   window.setInterval(updateProgressSummary, 500);
 }
 
-// The "Speed" chips show an exponential moving average over roughly the last RATE_WINDOW_SEC of
-// samples rather than the lifetime average: the lifetime figure keeps misreporting for minutes
-// after a stall or a burst, while raw per-update deltas flicker. Samples closer together than
-// RATE_SAMPLE_MIN_SEC are folded into the next one, so the rAF-coalesced bursts of worker
-// messages don't feed near-zero dt into the average.
-const RATE_WINDOW_SEC = 3;
-const RATE_SAMPLE_MIN_SEC = 0.25;
-
-// A phase's first ETA_WARMUP_SEC of activity shows "estimating…" instead of a time-left figure:
-// checksum-cache hits complete whole files instantly at the start of a scan, and those bursts
-// make the early estimate wildly optimistic (seconds shown for work that takes minutes). The
-// clock starts at the phase's own first byte of progress, not when the summary appears, so the
-// upload phase waiting for the first scan to finish doesn't burn its warm-up on inactivity.
-const ETA_WARMUP_SEC = 30;
-
-interface RateTracker {
-  lastSampleTime: number | null;
-  lastSampleBytes: number;
-  bytesPerSec: number;
-  firstProgressTime: number | null;
-}
-
-const newRateTracker = (): RateTracker => ({
-  lastSampleTime: null,
-  lastSampleBytes: 0,
-  bytesPerSec: 0,
-  firstProgressTime: null,
-});
 let hashRate = newRateTracker();
 let uploadRate = newRateTracker();
 
@@ -411,23 +377,6 @@ const slowTransfer = createSlowTransferMonitor();
 const stallWatch = createStallWatch();
 const longUploadNote = createLongUploadNote();
 let timeLeftEstimate = createTimeLeftEstimate(FILE_CONCURRENCY);
-
-function sampleRate(tracker: RateTracker, doneBytes: number): number {
-  const now = performance.now();
-  if (tracker.lastSampleTime === null) {
-    tracker.lastSampleTime = now;
-    tracker.lastSampleBytes = doneBytes;
-    return tracker.bytesPerSec;
-  }
-  const dt = (now - tracker.lastSampleTime) / 1000;
-  if (dt < RATE_SAMPLE_MIN_SEC) return tracker.bytesPerSec;
-  const instantaneous = (doneBytes - tracker.lastSampleBytes) / dt;
-  const alpha = 1 - Math.exp(-dt / RATE_WINDOW_SEC);
-  tracker.bytesPerSec += alpha * (instantaneous - tracker.bytesPerSec);
-  tracker.lastSampleTime = now;
-  tracker.lastSampleBytes = doneBytes;
-  return tracker.bytesPerSec;
-}
 
 // Hash/upload progress arrives in a flood of worker messages (one per 16MB chunk, across up to
 // 8 pool workers). Coalescing them into at most one DOM update per animation frame keeps the
@@ -447,8 +396,8 @@ function reportHashBytes(file: File, bytesDone: number, wasRead: boolean): void 
   // re-seed lastHashBytes and skew the next batch's totals.
   if (!hashJobs.has(file)) return;
   // Progress arrives as fractions of file.size, and summing those float deltas can leave the
-  // phase total an epsilon short of totalBytes forever, so renderPhaseBar's `finished` (>=)
-  // check would never trip. Rounded to whole bytes, the per-file deltas telescope exactly.
+  // phase total an epsilon short of totalBytes forever, so that it would never count as finished
+  // (see progress-rate.ts). Rounded to whole bytes, the per-file deltas telescope exactly.
   const rounded = Math.round(bytesDone);
   const prev = lastHashBytes.get(file) ?? 0;
   hashDoneBytes += rounded - prev;
@@ -482,75 +431,19 @@ function reportUploadBytes(file: File, bytesDone: number): void {
   scheduleProgressUpdate();
 }
 
-interface PhaseChipEls {
-  fill: HTMLDivElement;
-  pct: HTMLSpanElement;
-  done: HTMLSpanElement;
-  rate: HTMLSpanElement;
-  eta: HTMLSpanElement;
-  files: HTMLSpanElement;
-}
-
-// Chip values pair a primary figure with a quieter suffix ("1.4 GB" + "of 3.4 GB"), composed
-// from text nodes rather than markup strings.
-function setChipValue(el: HTMLSpanElement, main: string, sub: string): void {
-  const subSpan = document.createElement("span");
-  subSpan.className = "progress-chip-sub";
-  subSpan.textContent = ` ${sub}`;
-  el.replaceChildren(document.createTextNode(main), subSpan);
-}
-
-function renderPhaseBar(
-  chipEls: PhaseChipEls,
+function updatePhaseBar(
+  bar: PhaseBarElements,
   tracker: RateTracker,
-  phaseDoneBytes: number,
-  phaseDoneFiles: number,
-  phaseActive: boolean,
+  doneBytes: number,
+  doneFiles: number,
+  isActive: boolean,
 ): void {
-  const pct = totalBytes > 0 ? Math.min(100, Math.round((phaseDoneBytes / totalBytes) * 100)) : 0;
-  chipEls.fill.style.width = `${pct}%`;
-  chipEls.fill.parentElement?.setAttribute("aria-valuenow", String(pct));
-
-  const finished = totalBytes > 0 && phaseDoneBytes >= totalBytes;
-  // Cancelling stops every in-flight hash/upload without finishing the phase's bytes, so
-  // `finished` alone can't be trusted to know when to stop moving the needle: once nothing is
-  // left active, freeze right there instead of letting the rate tracker keep resampling an
-  // unmoving byte count, which decays the smoothed rate toward 0 and sends the ETA toward
-  // infinity. `stopped` only fires once real progress had actually started, so a phase that
-  // simply hasn't begun yet (uploading, while the first files are still being scanned) still reads
-  // as "—", not frozen.
-  const stopped = !finished && !phaseActive && tracker.firstProgressTime !== null;
-  let rate: number;
-  if (finished || stopped) {
-    rate = tracker.bytesPerSec;
-    tracker.lastSampleTime = null;
-  } else {
-    rate = sampleRate(tracker, phaseDoneBytes);
-  }
-  const remaining = Math.max(0, totalBytes - phaseDoneBytes);
-
-  if (phaseDoneBytes > 0 && tracker.firstProgressTime === null) {
-    tracker.firstProgressTime = performance.now();
-  }
-  const warmingUp =
-    tracker.firstProgressTime === null || (performance.now() - tracker.firstProgressTime) / 1000 < ETA_WARMUP_SEC;
-
-  chipEls.pct.textContent = `${pct}%`;
-  setChipValue(chipEls.done, humanSize(phaseDoneBytes), `of ${humanSize(totalBytes)}`);
-  chipEls.rate.textContent = rate > 0 ? `${humanSize(rate)}/s` : "—";
-  chipEls.eta.textContent = etaText(finished, stopped, warmingUp, rate, remaining);
-  setChipValue(chipEls.files, String(phaseDoneFiles), `of ${totalFiles}`);
-}
-
-function etaText(finished: boolean, stopped: boolean, warmingUp: boolean, rate: number, remaining: number): string {
-  if (finished) return "done";
-  if (stopped || rate <= 0) return "—";
-  if (warmingUp) return "estimating…";
-  return friendlyEta(remaining / rate);
+  const rate = updateRate(tracker, performance.now(), { doneBytes, totalBytes, isActive });
+  renderPhaseBar(bar, { doneBytes, totalBytes, doneFiles, totalFiles, ...rate });
 }
 
 function updateProgressSummary(): void {
-  renderPhaseBar(
+  updatePhaseBar(
     {
       fill: els.progressHashFill,
       pct: els.progressHashPct,
@@ -564,7 +457,7 @@ function updateProgressSummary(): void {
     hashedFiles,
     activeHashes.size > 0,
   );
-  renderPhaseBar(
+  updatePhaseBar(
     {
       fill: els.progressUploadFill,
       pct: els.progressUploadPct,

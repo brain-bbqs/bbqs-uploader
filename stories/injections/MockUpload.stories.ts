@@ -3,192 +3,143 @@
 // fake files, in both color themes. Paste e.g. "?test&mock_upload=25" into the running app's
 // address bar to see the real (animated) thing, or "?test&mock_upload=25&slow_transfer" for the
 // variant with the slow-transfer hint.
-import { humanSize } from "@brain-bbqs/utils";
-import { buildTree, sumSize, type DroppedFile, type TreeNode } from "../../src/lib/fileTree";
+import { friendlyEta } from "@brain-bbqs/utils";
+import { sortForScan } from "../../src/lib/batch-order";
+import type { DroppedFile } from "../../src/lib/fileTree";
+import { createLongUploadNote } from "../../src/lib/long-upload";
 import { generateMockDroppedFiles } from "../../src/lib/mockUpload";
+import { createSelectionModel } from "../../src/lib/selection";
 import { slowTransferMessage, type SlowTransfer } from "../../src/lib/slow-transfer";
-import { createFileRow, type FileRow } from "../../src/ui/fileRow";
+import type { FileRow } from "../../src/ui/fileRow";
+import { renderFileTree } from "../../src/ui/fileTree";
+import { renderPhaseBar } from "../../src/ui/phaseBar";
+import { queueFileRow } from "../../src/ui/processFile";
+import { applyRowAppearance, renderDirRows } from "../../src/ui/selectionView";
 import { localFolderFixture } from "../fixtures";
-import { withCard, withTheme } from "../utils";
+import { pageElement, partsOf, withCard, withTheme } from "../utils";
 
-// A trimmed-down, synchronous stand-in for src/ui/fileTree.ts's renderFileTree() -- unneeded here
-// since a story only ever renders a handful of rows, not a large chunked-yield batch.
-function renderNode(node: TreeNode, container: HTMLUListElement, rows: FileRow[]): void {
-  for (const entry of node.files) {
-    const path = [entry.relativePath, entry.file.name].filter(Boolean).join("/");
-    rows.push(createFileRow(container, entry.file, `mock-file-${rows.length}`, path));
-  }
-  for (const child of node.dirs.values()) {
-    const size = sumSize(child);
-    const li = document.createElement("li");
-    li.className = "dir-item";
-    li.innerHTML = `
-      <button type="button" class="dir-toggle" aria-expanded="true">
-        <span class="dir-chevron" aria-hidden="true">▸</span>
-        <span class="dir-name"></span>
-        <span class="dir-size">${humanSize(size)}</span>
-      </button>
-      <ul class="dir-children"></ul>
-    `;
-    li.querySelector(".dir-name")!.textContent = `${child.name}/`;
-    container.appendChild(li);
-    renderNode(child, li.querySelector<HTMLUListElement>(".dir-children")!, rows);
-  }
+const MB = 1024 * 1024;
+
+/** A file of the batch, with the shares of it that are scanned and sent. */
+interface BatchFile extends DroppedFile {
+  scanned: number;
+  sent: number;
 }
 
-function progressPhaseMarkup(opts: {
-  kind: "scan" | "upload";
-  label: string;
-  pct: number;
-  doneLabel: string;
-  done: string;
-  total: string;
-  rate: string;
-  eta: string;
-  filesDone: number;
-  filesTotal: number;
-  hint?: string;
-}): string {
-  return `
-    <div class="progress-phase progress-phase--${opts.kind}">
-      <div class="progress-phase-head">
-        <span class="progress-phase-dot" aria-hidden="true"></span>
-        <span class="progress-phase-label">${opts.label}</span>
-        <span class="progress-phase-pct">${opts.pct}%</span>
-      </div>
-      <div class="progress-summary-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${opts.pct}">
-        <div style="width: ${opts.pct}%"></div>
-      </div>
-      <div class="progress-chips">
-        <div class="progress-chip">
-          <span class="progress-chip-label">${opts.doneLabel}</span>
-          <span class="progress-chip-value">${opts.done}<span class="progress-chip-sub"> of ${opts.total}</span></span>
-        </div>
-        <div class="progress-chip">
-          <span class="progress-chip-label">Speed</span>
-          <span class="progress-chip-value">${opts.rate}</span>
-        </div>
-        <div class="progress-chip">
-          <span class="progress-chip-label">Time left</span>
-          <span class="progress-chip-value">${opts.eta}</span>
-        </div>
-        <div class="progress-chip">
-          <span class="progress-chip-label">Files</span>
-          <span class="progress-chip-value">${opts.filesDone}<span class="progress-chip-sub"> of ${opts.filesTotal}</span></span>
-        </div>
-      </div>
-      ${opts.hint ?? ""}
-    </div>
-  `;
+/** What sets the stories apart. */
+interface Batch {
+  files: BatchFile[];
+  /** The hint about a slow upload. Without it, the files are sent at 180 MB/s. */
+  slow?: SlowTransfer;
 }
 
-function longUploadNoteMarkup(timeLeft: string): string {
-  return `
-    <div class="long-upload-note">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.2 2" /></svg>
-      <div>
-        <strong>${timeLeft}</strong>
-        <span>Keep this tab open and your computer awake.</span>
-      </div>
-    </div>
-  `;
+// Six files in a state that the page goes through with them, in the order in which it scans and sends them:
+// two are done, two are being sent, one waits, and the last one is scanned up to `scanned`.
+function caughtMidTransfer(files: DroppedFile[], scanned: number): BatchFile[] {
+  const sent = [1, 1, 0.64, 0.21, 0, 0];
+  const order = sortForScan([...files]);
+  return files.map((file) => {
+    const i = order.indexOf(file);
+    return { ...file, scanned: i === 5 ? scanned : 1, sent: sent[i] };
+  });
 }
 
-/** What sets the stories apart: six files, and how their upload is going. */
-interface UploadState {
-  entries: DroppedFile[];
-  rate: string;
-  eta: string;
-  hint?: string;
+function midTransfer(): Batch {
+  return { files: caughtMidTransfer(generateMockDroppedFiles(6), 0.8) };
 }
 
-function midTransfer(): UploadState {
-  return { entries: generateMockDroppedFiles(6), rate: "180 MB/s", eta: "~46 seconds" };
-}
-
-// On fixed files, because the time left is worked out for their sizes.
-function slowTransfer(): UploadState {
-  const slow: SlowTransfer = { side: "network", bytesPerSec: 4 * 1024 * 1024, driveRuledOut: true };
+// Nothing is left to scan here, because the hint rules out the drive only then.
+function slowTransfer(): Batch {
   return {
-    entries: localFolderFixture().slice(2, 8),
-    rate: `${humanSize(slow.bytesPerSec)}/s`,
-    eta: "~8 hours 8 minutes",
-    hint: `
-      <div class="slow-transfer-hint">
-        <span>${slowTransferMessage(slow)}</span>
-        <button type="button" class="mini-btn">See tips</button>
-      </div>
-      ${longUploadNoteMarkup("About 8 hours left")}
-    `,
+    files: caughtMidTransfer(localFolderFixture().slice(2, 8), 1),
+    slow: { side: "network", bytesPerSec: 4 * MB, driveRuledOut: true },
   };
 }
 
-function buildMockUploadPanel({ entries, rate, eta, hint }: UploadState): HTMLElement {
-  const wrap = document.createElement("section");
-  wrap.className = "card";
+function renderProgress(summary: HTMLElement, { files, slow }: Batch): void {
+  const part = partsOf(summary);
+  const totalBytes = files.reduce((sum, { file }) => sum + file.size, 0);
 
-  const totalSize = entries.reduce((sum, e) => sum + e.file.size, 0);
-
-  wrap.innerHTML = `
-    <div class="progress-summary">
-      ${progressPhaseMarkup({
-        kind: "scan",
-        label: "Scanning",
-        pct: 100,
-        doneLabel: "Scanned",
-        done: humanSize(totalSize),
-        total: humanSize(totalSize),
-        rate: "—",
-        eta: "done",
-        filesDone: 6,
-        filesTotal: 6,
-      })}
-      ${progressPhaseMarkup({
-        kind: "upload",
-        label: "Uploading",
-        pct: 42,
-        doneLabel: "Uploaded",
-        done: humanSize(totalSize * 0.42),
-        total: humanSize(totalSize),
-        rate,
-        eta,
-        filesDone: 2,
-        filesTotal: 6,
-        hint,
-      })}
-      <div class="progress-summary-footer">
-        <span>2 done</span>
-        <span></span>
-        <span></span>
-      </div>
-    </div>
-    <ul id="file-list"></ul>
-  `;
-
-  const fileList = wrap.querySelector<HTMLUListElement>("#file-list")!;
-  const rows: FileRow[] = [];
-  renderNode(buildTree(entries), fileList, rows);
-
-  // A believable spread of per-row states for a batch caught mid-transfer: a couple finished, a
-  // couple uploading, one still scanning, one scanned that waits for its upload.
-  rows[0]?.setBadge("Done", "ok");
-  rows[0]?.setProgress(1, true);
-  rows[1]?.setBadge("Done", "ok");
-  rows[1]?.setProgress(1, true);
-  rows[2]?.setBadge("Uploading", "upload");
-  rows[2]?.setStatus("64%");
-  rows[2]?.setProgress(0.64);
-  rows[3]?.setBadge("Uploading", "upload");
-  rows[3]?.setStatus("21%");
-  rows[3]?.setProgress(0.21);
-  for (const row of rows.slice(4)) row.setBadge("Scanned", "mute");
-  // Not next to the hint, which rules out the drive only once every scan is over.
-  if (!hint) {
-    rows[4]?.setBadge("Scanning", "scan");
-    rows[4]?.setProgress(0.8);
+  /** Fills one of the two bars, and returns the seconds that are left of it. */
+  function showPhase(phase: "hash" | "upload", share: "scanned" | "sent", bytesPerSec: number): number {
+    const doneBytes = files.reduce((sum, f) => sum + f.file.size * f[share], 0);
+    const secondsLeft = (totalBytes - doneBytes) / bytesPerSec;
+    renderPhaseBar(
+      {
+        fill: part(`progress-${phase}-fill`),
+        pct: part(`progress-${phase}-pct`),
+        done: part(`progress-${phase}-done`),
+        rate: part(`progress-${phase}-rate`),
+        eta: part(`progress-${phase}-eta`),
+        files: part(`progress-${phase}-files`),
+      },
+      {
+        doneBytes,
+        totalBytes,
+        doneFiles: files.filter((f) => f[share] === 1).length,
+        totalFiles: files.length,
+        bytesPerSec,
+        timeLeft: secondsLeft > 0 ? friendlyEta(secondsLeft) : "done",
+      },
+    );
+    return secondsLeft;
   }
 
-  return withCard(wrap);
+  showPhase("hash", "scanned", 450 * MB);
+  const seconds = showPhase("upload", "sent", slow?.bytesPerSec ?? 180 * MB);
+  part("progress-footer-left").textContent = "2 done";
+  if (slow) {
+    part("slow-transfer-hint").hidden = false;
+    part("slow-transfer-text").textContent = slowTransferMessage(slow);
+    part("long-upload-note").hidden = false;
+    part("long-upload-time").textContent = createLongUploadNote().update({ seconds, isMinimum: false });
+  }
+}
+
+/** Draws the state of a file into its row, as the page does. */
+function renderState(row: FileRow, { scanned, sent }: BatchFile): void {
+  if (sent === 1) {
+    row.setBadge("Done", "ok");
+    row.setProgress(1, true);
+  } else if (sent > 0) {
+    row.setBadge("Uploading", "upload");
+    row.setStatus(`${(sent * 100).toFixed(0)}%`);
+    row.setProgress(sent);
+  } else if (scanned === 1) {
+    row.setBadge("Scanned", "mute");
+    row.setProgress(0);
+  } else {
+    row.setBadge("Scanning", "scan");
+    row.setProgress(scanned);
+  }
+}
+
+/** Draws the files, none of which can be selected any more: all of them have been handed to the upload. */
+async function renderFiles(list: HTMLUListElement, files: BatchFile[]): Promise<void> {
+  const { targets, dirs } = await renderFileTree(list, files);
+  const selection = createSelectionModel();
+  for (const batchFile of files) {
+    const { file, relativePath } = batchFile;
+    const { row, path } = queueFileRow(targets.get(file)!, file, relativePath, true);
+    const selected = selection.add(file, relativePath, path);
+    selection.consumeSelected();
+    applyRowAppearance(row, selected, false);
+    renderState(row, batchFile);
+  }
+  renderDirRows(dirs, selection.dirAggregates());
+}
+
+function buildMockUploadPanel(batch: Batch): HTMLElement {
+  const summary = pageElement("progress-summary");
+  summary.hidden = false;
+  renderProgress(summary, batch);
+  const list = pageElement<HTMLUListElement>("file-list");
+  void renderFiles(list, batch.files);
+
+  const card = document.createElement("section");
+  card.className = "card";
+  card.append(summary, list);
+  return withCard(card);
 }
 
 // The mock files are drawn with Math.random, so it runs from a fixed seed while a story renders:

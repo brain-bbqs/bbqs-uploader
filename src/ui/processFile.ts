@@ -108,8 +108,8 @@ export async function uploadFile(
     if (abort.signal.aborted || isInterruption(e)) {
       // Bytes stay uncredited here (unlike the error path below): crediting a cancelled file's
       // remaining bytes would jump the summary bar straight to "done" instead of freezing where
-      // the cancel actually landed. renderPhaseBar's `stopped` handling still stops the rate/ETA
-      // from climbing once nothing is left in flight.
+      // the cancel actually landed. `stopped` in progress-rate.ts still stops the rate/ETA from
+      // climbing once nothing is left in flight.
       row.setBadge("Cancelled", "warn");
       return "cancelled";
     }
