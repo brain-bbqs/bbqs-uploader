@@ -1,0 +1,124 @@
+lockfile_version: '4'
+apm_version: 1.0.1
+manifest_targets:
+- claude
+dependencies:
+- repo_url: brain-bbqs/bbqs-web-components
+  name: frontend-security
+  host: github.com
+  resolved_commit: d894d81b08c3d37e167a94715261170b9eb2162d
+  resolved_ref: d894d81b08c3d37e167a94715261170b9eb2162d
+  version: 0.1.0
+  virtual_path: skills/frontend-security
+  is_virtual: true
+  package_type: hybrid
+  deployed_files:
+  - .claude/skills/frontend-security
+  - .claude/skills/frontend-security/LICENSE
+  - .claude/skills/frontend-security/SKILL.md
+  - .claude/skills/frontend-security/apm.yml
+  deployed_file_hashes:
+    .claude/skills/frontend-security/LICENSE: sha256:6d623844f281c41ed5e36c42963b10a35bd1ea79a72c603737df042f37bdd95b
+    .claude/skills/frontend-security/SKILL.md: sha256:86e920415326f37f006c2e5fafbbe1939440787e91c64ead56f6c1f810caa617
+    .claude/skills/frontend-security/apm.yml: sha256:bf7ed34101378b51225f94538a3e529359ced48fb0e7269e501c26a6e31459db
+  content_hash: sha256:6deced041c523eb5cb131bdf509bac381c075e33c6fd5a73370e3b2dedb6f5a2
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:6d623844f281c41ed5e36c42963b10a35bd1ea79a72c603737df042f37bdd95b
+- repo_url: brain-bbqs/bbqs-web-components
+  name: reuse-license-setup
+  host: github.com
+  resolved_commit: d894d81b08c3d37e167a94715261170b9eb2162d
+  resolved_ref: d894d81b08c3d37e167a94715261170b9eb2162d
+  version: 0.1.0
+  virtual_path: skills/reuse-license-setup
+  is_virtual: true
+  package_type: hybrid
+  deployed_files:
+  - .claude/skills/reuse-license-setup
+  - .claude/skills/reuse-license-setup/LICENSE
+  - .claude/skills/reuse-license-setup/SKILL.md
+  - .claude/skills/reuse-license-setup/apm.yml
+  deployed_file_hashes:
+    .claude/skills/reuse-license-setup/LICENSE: sha256:6d623844f281c41ed5e36c42963b10a35bd1ea79a72c603737df042f37bdd95b
+    .claude/skills/reuse-license-setup/SKILL.md: sha256:3fdddbca9f92cc18d88880861a6e4e60c38a3b2e7acbe33d87b41dd20e189d0c
+    .claude/skills/reuse-license-setup/apm.yml: sha256:1b3e1b89191d81543833e7d13459599e6d06256aab8a7b4cad6226597ca66847
+  content_hash: sha256:140049f5c7f346ed232d6c4b728c25396f75492513ee4211c59662bbc9122f0e
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:6d623844f281c41ed5e36c42963b10a35bd1ea79a72c603737df042f37bdd95b
+deployments:
+- kind: project-relative
+  target: claude
+  value: .claude/skills/frontend-security
+  runtime: null
+  scope: project
+  owners:
+  - brain-bbqs/bbqs-web-components/skills/frontend-security
+  active_owner: brain-bbqs/bbqs-web-components/skills/frontend-security
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/frontend-security/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - brain-bbqs/bbqs-web-components/skills/frontend-security
+  active_owner: brain-bbqs/bbqs-web-components/skills/frontend-security
+  content_hash: sha256:6d623844f281c41ed5e36c42963b10a35bd1ea79a72c603737df042f37bdd95b
+- kind: project-relative
+  target: claude
+  value: .claude/skills/frontend-security/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - brain-bbqs/bbqs-web-components/skills/frontend-security
+  active_owner: brain-bbqs/bbqs-web-components/skills/frontend-security
+  content_hash: sha256:86e920415326f37f006c2e5fafbbe1939440787e91c64ead56f6c1f810caa617
+- kind: project-relative
+  target: claude
+  value: .claude/skills/frontend-security/apm.yml
+  runtime: null
+  scope: project
+  owners:
+  - brain-bbqs/bbqs-web-components/skills/frontend-security
+  active_owner: brain-bbqs/bbqs-web-components/skills/frontend-security
+  content_hash: sha256:bf7ed34101378b51225f94538a3e529359ced48fb0e7269e501c26a6e31459db
+- kind: project-relative
+  target: claude
+  value: .claude/skills/reuse-license-setup
+  runtime: null
+  scope: project
+  owners:
+  - brain-bbqs/bbqs-web-components/skills/reuse-license-setup
+  active_owner: brain-bbqs/bbqs-web-components/skills/reuse-license-setup
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/reuse-license-setup/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - brain-bbqs/bbqs-web-components/skills/reuse-license-setup
+  active_owner: brain-bbqs/bbqs-web-components/skills/reuse-license-setup
+  content_hash: sha256:6d623844f281c41ed5e36c42963b10a35bd1ea79a72c603737df042f37bdd95b
+- kind: project-relative
+  target: claude
+  value: .claude/skills/reuse-license-setup/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - brain-bbqs/bbqs-web-components/skills/reuse-license-setup
+  active_owner: brain-bbqs/bbqs-web-components/skills/reuse-license-setup
+  content_hash: sha256:3fdddbca9f92cc18d88880861a6e4e60c38a3b2e7acbe33d87b41dd20e189d0c
+- kind: project-relative
+  target: claude
+  value: .claude/skills/reuse-license-setup/apm.yml
+  runtime: null
+  scope: project
+  owners:
+  - brain-bbqs/bbqs-web-components/skills/reuse-license-setup
+  active_owner: brain-bbqs/bbqs-web-components/skills/reuse-license-setup
+  content_hash: sha256:1b3e1b89191d81543833e7d13459599e6d06256aab8a7b4cad6226597ca66847

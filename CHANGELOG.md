@@ -1,10 +1,22 @@
 # Changelog
 
-## 1.3.22
+## 1.3.23
 
 #### 🚀 Enhancement
 
 - Reworded the USB advice in the tips for faster uploads to start with the connections to use: USB 3.0 or faster (USB-A or USB-C) or Thunderbolt; the hint about a slow drive now names the same ones ([#119](https://github.com/brain-bbqs/bbqs-uploader/pull/119))
+
+## 1.3.22
+
+#### 🚀 Enhancement
+
+- Kept the dataset's record of transfer speeds and failed files up to date while an upload runs, so an upload that is interrupted still leaves one behind ([#120](https://github.com/brain-bbqs/bbqs-uploader/pull/120))
+- Named each `sourcedata/raw/.transfer/transfer-<timestamp>.json` report after the start of its upload instead of its end; the time a report was written is in its `updatedAt` field ([#120](https://github.com/brain-bbqs/bbqs-uploader/pull/120))
+
+#### 🐛 Bug Fix
+
+- Fixed a sign-out being undone when the sign-in was being renewed at that moment ([#120](https://github.com/brain-bbqs/bbqs-uploader/pull/120))
+- Stopped counting the uploader's own reports among the files "Already on EMBER" ([#120](https://github.com/brain-bbqs/bbqs-uploader/pull/120))
 
 ## 1.3.21
 

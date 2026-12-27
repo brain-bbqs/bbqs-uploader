@@ -164,14 +164,14 @@ None: this is the first review kept at this location.
 - **Verification**: `git grep -n countDescendants` is empty; `npm run typecheck && npm test`.
 - **Applied** as proposed.
 
-#### DC-2: Two `signal` parameters that no caller passes (`PARTLY APPLIED`) <a id="dc-2"></a>
+#### DC-2: Two `signal` parameters that no caller passes (`APPLIED`) <a id="dc-2"></a>
 
 - **Location**: `src/lib/remote-listing.ts:23` and the guard at `:29`; `src/lib/transfer-report.ts:63` and `:77`. Callers: `src/main.ts:1131`, `:1222`, `:1400`.
 - **Issue**: the guard at `remote-listing.ts:29` can never fire in the app, and the `signal` forwarded at `transfer-report.ts:77` is always undefined. Late results are dropped by `remoteCheckSeq` instead (`src/main.ts:1112`, `:1132`, `:1201`, `:1223`). Only two tests pass a signal (`tests/unit/remote-listing.test.ts:92-102`, `tests/unit/transfer-report.test.ts:84-88`).
 - **Proposed change**: remove both parameters and those two tests. The alternative is to wire an `AbortController` from `main.ts`, so that Reset and a dataset switch really cancel the listing. That changes behavior and is a maintainer's choice; it could only stop between pages, since `apiFetch` takes no signal (`node_modules/@brain-bbqs/ember-client/dist/api.d.ts`).
 - **Confidence it's safe**: **High**. Tried: with the parameters removed exactly those two tests fail; with them deleted, 344 tests pass.
 - **Verification**: `npm run typecheck && npm test`.
-- **Partly applied**: `listRemoteFiles` lost its parameter, its guard and the test. `uploadTransferReport` keeps its own for now, because the open pull request [#120](https://github.com/brain-bbqs/bbqs-uploader/pull/120) rewrites that signature; it and its test can go once #120 is merged or closed.
+- **Applied** as proposed: to `listRemoteFiles` in [#123](https://github.com/brain-bbqs/bbqs-uploader/pull/123), to `uploadTransferReport` in [#120](https://github.com/brain-bbqs/bbqs-uploader/pull/120).
 
 #### DC-3: Two asset files nothing references (`APPLIED`) <a id="dc-3"></a>
 
@@ -200,13 +200,14 @@ None: this is the first review kept at this location.
 - **Confidence it's safe**: **High**, with one stated difference. For a `next` that is not an absolute URL (a relative path, or `//host/x`), today's code follows it and `nextPagePath` stops. INFERRED that the archive returns absolute `next` URLs (the Django REST framework default); every test input is absolute, foreign or null. Tried: 346 tests pass.
 - **Verification**: `npm run typecheck && npm test`. `tests/unit/remote-listing.test.ts:46`, `:62` and `tests/unit/upload-pipeline.test.ts:163-176` cover the same-host and foreign-host pages.
 
-#### DUP-2: The per-phase statistics object is built four times <a id="dup-2"></a>
+#### DUP-2: The per-phase statistics object is built four times (`APPLIED`) <a id="dup-2"></a>
 
 - **Location**: `src/main.ts:133-138`, `:158-163`, `:1348-1353`, `:1361-1366`. The shape is also written out twice at `src/lib/transfer-report.ts:28-29`.
 - **Issue**: four copies of `{ startedAt, completedAt: new Date().toISOString(), MBps: durationSec > 0 ? bytesPerSecToMBps(bytes / durationSec) : 0 }`, differing only in the start variables and the byte count.
 - **Proposed change**: in `src/lib/transfer-report.ts`, name the shape `PhaseStats` (the schema already calls it `phaseStats`, `src/schemas/transfer-report.v1.schema.json:63`) and add `phaseStats(startedAt: string, startedMs: number, bytes: number): PhaseStats`. Call it at the four sites.
 - **Confidence it's safe**: **High**. Tried: the 26 `main.*` suites (120 tests) pass, with typecheck, lint and format clean. No test pins a non-zero rate or a timestamp (only `MBps: 0` under a frozen clock, `tests/unit/main.real-upload.test.ts:205-218`), so check the byte argument at each site by reading.
 - **Verification**: `npm run typecheck && npm test`.
+- **Applied**, with the start time and the start of the clock in one `PhaseStart` value (from `startPhase()`) rather than two arguments, since a report written mid-upload needs both for a file still in flight.
 
 #### DUP-3: "List what the archive holds" is written out in two functions <a id="dup-3"></a>
 
@@ -377,7 +378,7 @@ None: this is the first review kept at this location.
 - **Observation**: (1) `$id` is `https://upload.brain-bbqs.org/schemas/transfer-report.v1.schema.json`, but the build publishes no `schemas/` folder: `dist/` holds `index.html`, `favicon.ico`, `CNAME` and `assets/`, and nothing in `src/` imports the JSON file. INFERRED that the URL does not resolve; it was not fetched. (2) `sessionStartedAt` is described as the "timestamp of the first file dropped this session". The code sets it at the first Upload click (`src/main.ts:1292`).
 - **Why it is not a quality change**: the schema is the contract for readers outside this repository.
 - **To decide**: publish the file (a copy under `public/schemas/`) or treat `$id` as a name only; reword the description or move the timestamp.
-- **Applied** by moving the file to `public/schemas/`, so there is one copy and the build publishes it at its `$id`, and by rewording the description. `files` has a description now as well: a report lists every file of the session so far, not only its own batch's. The description at the top of the file still speaks of one batch's files; [#120](https://github.com/brain-bbqs/bbqs-uploader/pull/120) rewrites that line, so it is corrected once #120 is merged or closed.
+- **Applied** by moving the file to `public/schemas/`, so there is one copy and the build publishes it at its `$id`, and by rewording the description. `files` has a description now as well: a report lists every file of the session so far, not only its own batch's. The description at the top of the file, which spoke of one batch's files, is corrected in [#120](https://github.com/brain-bbqs/bbqs-uploader/pull/120).
 
 #### NV-7: `addFiles` can still append a second folder, which the page no longer offers <a id="nv-7"></a>
 
