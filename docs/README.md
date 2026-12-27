@@ -14,6 +14,7 @@
 | `?test&mock_upload=25`                  | A nested batch of 25 fake files, scanning then uploading                | [Open](https://upload.brain-bbqs.org/?test&mock_upload=25)                  |
 | `?test&mock_upload=25&remote_listing=8` | Same, with 8 files faked as already on the archive (one "Changed")      | [Open](https://upload.brain-bbqs.org/?test&mock_upload=25&remote_listing=8) |
 | `?test&mock_upload=25&remote_listing=0` | Staged files against an empty dataset: "Nothing uploaded yet" banner    | [Open](https://upload.brain-bbqs.org/?test&mock_upload=25&remote_listing=0) |
+| `?test&mock_upload=25&slow_transfer`    | The mock batch, uploading for longer, with a made-up slow-transfer hint | [Open](https://upload.brain-bbqs.org/?test&mock_upload=25&slow_transfer)    |
 | `?test&remote_listing=12`               | Read-only "Load from EMBER" browse of 12 fake archive files             | [Open](https://upload.brain-bbqs.org/?test&remote_listing=12)               |
 | `?test&remote_listing=0`                | Read-only browse of an empty dataset ("currently empty" banner)         | [Open](https://upload.brain-bbqs.org/?test&remote_listing=0)                |
 | `?test&signed_out`                      | The page as a signed-out visitor sees it, regardless of your real state | [Open](https://upload.brain-bbqs.org/?test&signed_out)                      |
@@ -26,11 +27,15 @@ Sign-in state is untouched and nothing is written to `localStorage`, so all of t
 
 `num_datasets` fakes are embargoed (uploadable) by default; add `&embargoed=false` to preview the blocked state instead, on either `num_datasets=1` (single dataset text) or `num_datasets=2`+ (dropdown).
 
-Adding `&human_subjects` to any `num_datasets` injection marks every fake dataset as containing human-subjects data (in real usage: the draft's description containing the exact phrase `CONTAINS HUMAN SUBJECTS`), so the red warning banner appears below the speed tips, and the dropzone stays hidden and the upload button disabled until "I confirm" is clicked.
+Adding `&human_subjects` to any `num_datasets` injection marks every fake dataset as containing human-subjects data (in real usage: the draft's description containing the exact phrase `CONTAINS HUMAN SUBJECTS`), so the red warning banner appears below the "Tips for faster uploads" link, and the dropzone stays hidden and the upload button disabled until "I confirm" is clicked.
 
 `mock_upload=N` stages `N` fake files (10 MB-100 GB each) nested randomly across folders, ready for the include/exclude tree; clicking "Upload" animates the Scanning bar and then the Uploading bar.
 No bytes are read, hashed, or sent anywhere.
 While it's active, every file (including a genuinely dropped one) runs through the same simulated timers, so don't combine this with a real upload.
+
+Adding `&slow_transfer` to `mock_upload=N` shows the hint about a slow upload while the mock files upload, and makes those uploads take ten times as long, so there is time to look at it. Nothing is measured: the speed and the cause are made up. The plain form blames the connection, `&slow_transfer=unclear` leaves the cause open, and `&slow_transfer=drive` shows the hint about a slow drive during a slowed-down scan instead. It has no effect without `mock_upload`.
+
+In real usage the hint follows the speed over the last minute. A slow upload can come from the drive as well as the connection, because the browser reads a file while it sends it. So the hint blames the connection only when the scan is over, and read the files at least three times as fast as the upload sent them in a full minute without it; otherwise it leaves the cause open. `SLOW_TRANSFER` in `src/lib/slow-transfer.ts` holds every limit it depends on.
 
 `remote_listing=N` fabricates the archive's `sourcedata/raw/` contents instead of asking EMBER. With staged files (combined with `mock_upload=N` or a genuinely picked folder), it drives the "already on EMBER" diff: the first `N` staged files (by path) are reported as already uploaded, with the first of them at a different size so one row shows "Changed" (and stays selected for replacement) while the rest show "Uploaded" (and start deselected); `remote_listing=0` previews the nothing-uploaded-yet banner. With nothing staged, it instead auto-opens the read-only "Load from EMBER" browse over `N` fabricated archive files (add `num_datasets=1` to also preview the button in the Dataset card that triggers it for real).
 

@@ -61,7 +61,7 @@ const SEEDED_TOKENS: OAuthTokenSet = {
 /** One pending fake hash job the test resolves/rejects by hand. */
 interface FakeHashCall {
   file: File;
-  onProgress: (fraction: number) => void;
+  onProgress: (fraction: number, wasRead: boolean) => void;
   resolve: (etag: string) => void;
 }
 
@@ -244,7 +244,7 @@ describe("a real (non-mock) upload batch", () => {
       [43, 0.7],
     ] as const) {
       fakeNow = minutes * 1000 + 10_000;
-      call.onProgress(fraction);
+      call.onProgress(fraction, true);
       await flushFrame();
     }
     const eta = el("progress-hash-eta").textContent!;
@@ -296,7 +296,7 @@ describe("a real (non-mock) upload batch", () => {
 
     // …and the stragglers land harmlessly: a late scan tick, a late upload tick, and a hash
     // settling for a file the reset already forgot (its abort was deliberately ignored).
-    hashCallFor("r2.bin").onProgress(0.5);
+    hashCallFor("r2.bin").onProgress(0.5, true);
     uploadProgressByName.get("r1.bin")!(5);
     hashCallFor("r3.bin").resolve("etag-r3.bin");
     await new Promise((r) => setTimeout(r, 25));

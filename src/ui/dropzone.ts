@@ -135,7 +135,7 @@ function folderFromFileList(fileList: FileList): AcceptedFolder {
     const segments = rel.split("/").filter(Boolean);
     if (!folderName && segments.length > 1) folderName = segments[0];
     const dirSegments = segments.slice(0, -1);
-    if (isIgnoredName(file.name) || segments.slice(0, -1).some((s) => isIgnoredName(s))) continue;
+    if (isIgnoredName(file.name) || dirSegments.some((s) => isIgnoredName(s))) continue;
     entries.push({ file, relativePath: dirSegments.join("/") });
   }
   return { folderName, entries };

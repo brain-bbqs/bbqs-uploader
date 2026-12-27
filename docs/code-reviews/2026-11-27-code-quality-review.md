@@ -155,29 +155,32 @@ None: this is the first review kept at this location.
 
 ### Dead code
 
-#### DC-1: `countDescendants` has no caller outside its own tests <a id="dc-1"></a>
+#### DC-1: `countDescendants` has no caller outside its own tests (`APPLIED`) <a id="dc-1"></a>
 
 - **Location**: `src/lib/fileTree.ts:38-45`; `tests/unit/fileTree.test.ts:2`, `:32-49`.
 - **Issue**: `git grep countDescendants` finds the definition, its recursion and its test, and nothing else. INFERRED: it served the item count that folder rows once showed ("9 items · 47 MB", `CHANGELOG.md:449`); rows now show sizes only (`src/ui/fileTree.ts:60`).
 - **Proposed change**: delete the function, its `describe` block and the import name.
 - **Confidence it's safe**: **High**. Tried: typecheck and lint clean, 344 tests pass (the two removed are its own).
 - **Verification**: `git grep -n countDescendants` is empty; `npm run typecheck && npm test`.
+- **Applied** as proposed.
 
-#### DC-2: Two `signal` parameters that no caller passes <a id="dc-2"></a>
+#### DC-2: Two `signal` parameters that no caller passes (`PARTLY APPLIED`) <a id="dc-2"></a>
 
 - **Location**: `src/lib/remote-listing.ts:23` and the guard at `:29`; `src/lib/transfer-report.ts:63` and `:77`. Callers: `src/main.ts:1131`, `:1222`, `:1400`.
 - **Issue**: the guard at `remote-listing.ts:29` can never fire in the app, and the `signal` forwarded at `transfer-report.ts:77` is always undefined. Late results are dropped by `remoteCheckSeq` instead (`src/main.ts:1112`, `:1132`, `:1201`, `:1223`). Only two tests pass a signal (`tests/unit/remote-listing.test.ts:92-102`, `tests/unit/transfer-report.test.ts:84-88`).
 - **Proposed change**: remove both parameters and those two tests. The alternative is to wire an `AbortController` from `main.ts`, so that Reset and a dataset switch really cancel the listing. That changes behavior and is a maintainer's choice; it could only stop between pages, since `apiFetch` takes no signal (`node_modules/@brain-bbqs/ember-client/dist/api.d.ts`).
 - **Confidence it's safe**: **High**. Tried: with the parameters removed exactly those two tests fail; with them deleted, 344 tests pass.
 - **Verification**: `npm run typecheck && npm test`.
+- **Partly applied**: `listRemoteFiles` lost its parameter, its guard and the test. `uploadTransferReport` keeps its own for now, because the open pull request [#120](https://github.com/brain-bbqs/bbqs-uploader/pull/120) rewrites that signature; it and its test can go once #120 is merged or closed.
 
-#### DC-3: Two asset files nothing references <a id="dc-3"></a>
+#### DC-3: Two asset files nothing references (`APPLIED`) <a id="dc-3"></a>
 
 - **Location**: `src/assets/favicon.ico` (5,646 bytes, byte-identical to `public/favicon.ico`, the one `index.html:7` uses); `src/assets/bbqs-uploader-logo.png` (301,837 bytes; the page and the README use the `.svg`, `index.html:31`, `README.md:2`).
 - **Issue**: no import, `url()`, glob, Storybook static directory, workflow or document names either file.
 - **Proposed change**: delete both.
 - **Confidence it's safe**: **High**. Tried: `vite build` with and without the two files writes the same ten files with identical SHA-256 sums. Could NOT determine whether anything outside the repository links to the raw files.
 - **Verification**: `npm run build && ls dist dist/assets`, before and after.
+- **Applied** as proposed. The build writes the same files without them.
 
 #### DC-4: Codecov settings that match nothing <a id="dc-4"></a>
 
@@ -292,7 +295,7 @@ None: this is the first review kept at this location.
 - **Confidence it's safe**: **High** for the three renames inside `src/main.ts` and `elements.ts`, which `tsc` checks. Medium for the file renames, which also change `vi.mock` paths and story imports.
 - **Verification**: `npm run typecheck && npm run lint && npm test && npm run test:integration`.
 
-#### CL-4: Comments that no longer match the code <a id="cl-4"></a>
+#### CL-4: Comments that no longer match the code (`APPLIED`) <a id="cl-4"></a>
 
 - **Location** (each OBSERVED against the code):
   - `src/main.ts:203-208` says `startHashing` "runs inline inside addFiles()'s per-entry loop". Its only call is in `startUpload` (`:1313`).
@@ -308,8 +311,9 @@ None: this is the first review kept at this location.
 - **Proposed change**: reword or move each. No code changes.
 - **Confidence it's safe**: **High** (comments only).
 - **Verification**: `npm run format:check && npm run lint`.
+- **Applied** to all nine. The comment above `readTestFreezeScanOverride` keeps the rest of its text, and the one on the browse filter moved above the statement it describes.
 
-#### CL-5: Two small idioms <a id="cl-5"></a>
+#### CL-5: Two small idioms (`APPLIED`) <a id="cl-5"></a>
 
 - **Location and proposed change**:
   - `src/lib/s3-upload.ts:54` and `src/workers/etag.worker.ts:40` spell out `e instanceof Error ? e.message : String(e)`. `@brain-bbqs/utils` exports exactly that as `errorMessage` (`node_modules/@brain-bbqs/utils/dist/format.js:86-88`). Import it.
@@ -317,6 +321,7 @@ None: this is the first review kept at this location.
 - **Issue**: a shared helper written out twice, and one expression evaluated twice.
 - **Confidence it's safe**: **High**. Tried for `errorMessage`: 346 tests pass and the build succeeds (the worker chunk grows by 28 bytes).
 - **Verification**: `npm run typecheck && npm test && npm run build`.
+- **Applied** as proposed.
 
 ## Needs verification
 
@@ -336,12 +341,13 @@ None: this is the first review kept at this location.
 - **To decide**: add `../tests` and `../stories` to `configs/tsconfig.json`, or keep a second tsconfig that `typecheck` also runs. Either is a `configs/` change, so it needs the version bump.
 - **Applied** by adding `../tests` and `../stories` to the `include` of `configs/tsconfig.json`, which editors read as well. Still 0 errors.
 
-#### NV-3: One Chromatic story renders random data <a id="nv-3"></a>
+#### NV-3: One Chromatic story renders random data (`APPLIED`) <a id="nv-3"></a>
 
 - **Location**: `stories/injections/MockUpload.stories.ts:84`; `src/lib/mockUpload.ts:26`, `:30`, `:36`.
 - **Observation**: the story builds itself from `generateMockDroppedFiles(6)`, which draws names, folders and sizes from `Math.random()`. Nothing seeds it or excludes the story (there is no `parameters.chromatic` anywhere). Rendering it twice gives different markup (16 and 12 name nodes in one trial). `stories/fixtures.ts:1-3` exists so that stories "render identically on every visit (and in visual snapshots)", and this is the one story file that does not use it. The Chromatic build for this commit, which changed only workflow files, reported "Auto-accepted 2 changes"; INFERRED that these are this file's two stories.
 - **Why it is not a quality change**: the fix changes what a snapshot shows, and the two baselines need one acceptance.
 - **To decide**: fixed entries in the style of `stories/fixtures.ts`, or a seeded `Math.random` around the one call (tried: two renders are then identical). Stories only; no `src/` change.
+- **Applied** in [#125](https://github.com/brain-bbqs/bbqs-uploader/pull/125) with a fixed seed: `Math.random` runs from it while a story of that file renders, so every snapshot shows the same files.
 
 #### NV-4: A Reset during a running batch is partly undone by the files still settling (`APPLIED`) <a id="nv-4"></a>
 
@@ -365,12 +371,13 @@ None: this is the first review kept at this location.
 - **To decide**: whether to add an `npm` ecosystem to `.github/dependabot.yml`, and when to move to ESLint 10.
 - **Applied** in full: ESLint 10, jsdom 31, Stryker 10, Storybook 11, Chromatic 19, `@types/node` 26 and `@brain-bbqs/ui` 0.4, with TypeScript 6 until the lint tooling takes 7. Dependabot now proposes npm updates once a quarter, major versions aside. Stryker 9 had been judging mutants wrongly under Vitest 5: in `src/lib/remote-listing.ts` it called 34 of 42 survived, an emptied function body among them, where Stryker 10 kills 34 of 43.
 
-#### NV-6: The transfer-report schema says two things the code does not do <a id="nv-6"></a>
+#### NV-6: The transfer-report schema says two things the code does not do (`APPLIED`) <a id="nv-6"></a>
 
 - **Location**: `src/schemas/transfer-report.v1.schema.json:3`, `:18-22`; `src/main.ts:1292`.
 - **Observation**: (1) `$id` is `https://upload.brain-bbqs.org/schemas/transfer-report.v1.schema.json`, but the build publishes no `schemas/` folder: `dist/` holds `index.html`, `favicon.ico`, `CNAME` and `assets/`, and nothing in `src/` imports the JSON file. INFERRED that the URL does not resolve; it was not fetched. (2) `sessionStartedAt` is described as the "timestamp of the first file dropped this session". The code sets it at the first Upload click (`src/main.ts:1292`).
 - **Why it is not a quality change**: the schema is the contract for readers outside this repository.
 - **To decide**: publish the file (a copy under `public/schemas/`) or treat `$id` as a name only; reword the description or move the timestamp.
+- **Applied** by moving the file to `public/schemas/`, so there is one copy and the build publishes it at its `$id`, and by rewording the description. `files` has a description now as well: a report lists every file of the session so far, not only its own batch's. The description at the top of the file still speaks of one batch's files; [#120](https://github.com/brain-bbqs/bbqs-uploader/pull/120) rewrites that line, so it is corrected once #120 is merged or closed.
 
 #### NV-7: `addFiles` can still append a second folder, which the page no longer offers <a id="nv-7"></a>
 
@@ -378,6 +385,7 @@ None: this is the first review kept at this location.
 - **Observation**: `isFirstBatch` and `addedFiles += entries.length` support staging one folder on top of another. In the page, the dropzone and its file input are hidden once anything is staged (`:631`, `index.html:228`), and "Change folder" resets first (`:1526-1529`). So the append path runs when a test fires the hidden input a second time (for example `tests/unit/main.mock-upload.error.test.ts:51`, `:68`). INFERRED: it could also run if a second drop lands while a very large first one is still rendering, since the dropzone is hidden only at the end of `addFiles` (`:1279`).
 - **Why it is not a quality change**: removing the path changes what those tests exercise, and keeping it deserves a statement that it is intended.
 - **To decide**: single-folder staging as a rule (then guard a second call, and reset between picks in the tests), or a supported append.
+- **Decided**: one folder at a time, with a guard on a second call, once [#120](https://github.com/brain-bbqs/bbqs-uploader/pull/120) and [#121](https://github.com/brain-bbqs/bbqs-uploader/pull/121), which both change tests that add a second folder, are merged or closed.
 
 #### NV-8: The first pipeline phase goes by four names, some of them public <a id="nv-8"></a>
 
@@ -389,6 +397,7 @@ None: this is the first review kept at this location.
 - **Observation**: one report document uses both `hashMBps` and `checksum` for the same phase, and one button has an id that says "scan" and a label that says "checksum".
 - **Why it is not a quality change**: the ids, the schema fields, the IndexedDB name and the URL parameter are public surface (tests, stored data, readers of the report).
 - **To decide**: a convention, for example "scan" for what the user sees and "hash" in code, applied to internal names during ARC-1; and whether the schema's next major version aligns its two fields.
+- **Decided**: "scan" in what the user sees and "hash" in internal names, applied during ARC-1. Stored data, report fields and the URL parameter keep their names.
 
 #### NV-9: The S3 path signals cancellation with a plain `Error` <a id="nv-9"></a>
 
@@ -396,13 +405,15 @@ None: this is the first review kept at this location.
 - **Observation**: see ARC-4. Throwing an `AbortError` here, or adopting `InterruptedError`, `isInterruption` and `throwIfInterrupted` from `@brain-bbqs/utils` (which the client package's own hashing already uses), would leave one representation.
 - **Why it is not a quality change**: it changes a thrown type. With the message kept, exactly one test fails (`tests/unit/s3-upload.test.ts:145`, which compares with `new Error("Upload cancelled.")`). `isInterruption` is a wider predicate than today's; no reachable value was found where the two differ (346 tests pass with it).
 - **To decide**: whether to converge on the shared package's interruption helpers.
+- **Decided**: converge on the shared package's interruption helpers, together with ARC-4.
 
-#### NV-10: Two user-facing texts from an earlier design <a id="nv-10"></a>
+#### NV-10: Two user-facing texts from an earlier design (`APPLIED`) <a id="nv-10"></a>
 
 - **Location**: `src/lib/etag.ts:7`; `index.html:425`.
 - **Observation**: the empty-file message says "cannot be uploaded to DANDI" where the page otherwise says EMBER (the client package's default for the same message says EMBER). The tooltip of "Clear checksum cache" says "the next drop of any file re-scans it", while scanning now starts at the Upload click. No test pins either text.
 - **Why it is not a quality change**: both are visible text.
 - **To decide**: the wording.
+- **Applied**: the message says EMBER, and the tooltip says "so the next upload scans every file from scratch".
 
 ## Recommended order of changes
 
@@ -415,7 +426,7 @@ Under the project's rules, each pull request that touches `src/` or `configs/` n
 5. **Renames**: CL-1, CL-2, CL-3. Later than ARC-1 (fewer places to rename) and, if NV-2 is accepted, after it (misses in tests and stories then fail the type check).
 6. **Tests and CI configuration**: DUP-6, DC-4. Verify with `npm test && npm run test:integration`; DC-4 has no local check.
 
-Not scheduled: the Needs verification items, each of which waits on a decision. NV-1, NV-4, NV-2 and NV-3 are the ones to decide first.
+The Needs verification items are all applied or decided, as noted at each. NV-9 goes with group 2 and NV-8 with group 4; NV-7 waits for the pull requests named there.
 
 ## Not changed (deliberately)
 

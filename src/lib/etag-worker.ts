@@ -10,11 +10,15 @@ export type HashWorkerResponse =
   | { type: "error"; requestId: number; message: string }
   | { type: "cancelled"; requestId: number };
 
+/** How much of the file is hashed. `wasRead` is false for a step that read nothing: parts whose
+ *  digests were saved earlier are credited, or taken back when the file turned out to have changed. */
+export type HashProgress = (fraction: number, wasRead: boolean) => void;
+
 export interface HashPool {
   hash(
     file: File,
     parts: FilePart[],
-    onProgress: (fraction: number) => void,
+    onProgress: HashProgress,
     signal?: AbortSignal,
     cacheKey?: string,
   ): Promise<string>;
@@ -35,7 +39,7 @@ interface HashJobState {
   /** Set when every part came from the cache: the one part being re-hashed to confirm the record
    * still matches the file's content, and the cached digest it must reproduce. */
   verify?: { part: FilePart; expected: Uint8Array };
-  onProgress: (fraction: number) => void;
+  onProgress: HashProgress;
   settled: boolean;
   resolve: (etag: string) => void;
   reject: (err: unknown) => void;
@@ -168,7 +172,7 @@ export function createHashPool(size: number, cache?: ChecksumCache): HashPool {
       } else {
         job.queue = missing;
       }
-      if (job.bytesDone > 0) job.onProgress(job.bytesDone / job.file.size);
+      if (job.bytesDone > 0) job.onProgress(job.bytesDone / job.file.size, false);
     }
     jobs.push(job);
     pump();
@@ -182,7 +186,7 @@ export function createHashPool(size: number, cache?: ChecksumCache): HashPool {
       if (job.settled) return;
       job.bytesDone += msg.bytesDone - entry.lastBytes;
       entry.lastBytes = msg.bytesDone;
-      job.onProgress(job.bytesDone / job.file.size);
+      job.onProgress(job.bytesDone / job.file.size, true);
       return;
     }
     inFlight.delete(msg.requestId);
@@ -213,7 +217,7 @@ export function createHashPool(size: number, cache?: ChecksumCache): HashPool {
       job.bytesDone = part.size;
       job.queue = job.parts.filter((p) => p !== part);
       job.nextQueued = 0;
-      job.onProgress(job.bytesDone / job.file.size);
+      job.onProgress(job.bytesDone / job.file.size, false);
       if (job.partsDone === job.parts.length) settle(job, null); // single-part file: fresh digest is complete
       return;
     }
@@ -221,7 +225,7 @@ export function createHashPool(size: number, cache?: ChecksumCache): HashPool {
     job.partDigests.set(digest, (part.number - 1) * 16);
     if (cache && job.cacheKey) cache.putPart(job.cacheKey, job.parts, part.number, digest);
     job.bytesDone += part.size - lastBytes;
-    job.onProgress(job.bytesDone / job.file.size);
+    job.onProgress(job.bytesDone / job.file.size, true);
     job.partsDone++;
     if (job.partsDone === job.parts.length) settle(job, null);
   }
