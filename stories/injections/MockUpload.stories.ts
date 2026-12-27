@@ -104,7 +104,7 @@ function slowTransfer(): UploadState {
     hint: `
       <div class="slow-transfer-hint">
         <span>${slowTransferMessage(slow)}</span>
-        <button type="button" class="mini-btn">See recommendations</button>
+        <button type="button" class="mini-btn">See tips</button>
       </div>
     `,
   };

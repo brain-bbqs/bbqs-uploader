@@ -49,7 +49,7 @@ import {
   type SlowTransfer,
   type TransferSide,
 } from "./lib/slow-transfer";
-import { settingsStore, THEME_KEY, loadSpeedTipsCollapsed, saveSpeedTipsCollapsed } from "./lib/settings";
+import { settingsStore, THEME_KEY } from "./lib/settings";
 import { startLogin, handleRedirectCallback, ensureFreshToken, revokeToken } from "./lib/oauth";
 import { generateMockDroppedFiles, mockPhaseDurationMs, simulateProgress } from "./lib/mockUpload";
 import type { FileRow } from "./ui/fileRow";
@@ -608,22 +608,13 @@ initWhatsNew(els.whatsNew, { changelog });
 // theme override before first paint, so the toggle only has to flip and persist it.
 initThemeToggle(els.themeToggle, { storageKey: THEME_KEY });
 
-// Expanded by default; a returning visitor who minimized it stays minimized.
-function setSpeedTipsCollapsed(collapsed: boolean): void {
-  els.speedTipsBody.hidden = collapsed;
-  els.speedTipsToggle.setAttribute("aria-expanded", String(!collapsed));
+for (const opener of [els.speedTipsBtn, els.slowTransferBtn]) {
+  opener.addEventListener("click", () => els.speedTipsModal.showModal());
 }
-setSpeedTipsCollapsed(loadSpeedTipsCollapsed());
-els.speedTipsToggle.addEventListener("click", () => {
-  const collapsed = els.speedTipsToggle.getAttribute("aria-expanded") === "true";
-  setSpeedTipsCollapsed(collapsed);
-  saveSpeedTipsCollapsed(collapsed);
-});
-// Opens the card for now only: whoever minimized it finds it minimized again next time.
-els.slowTransferBtn.addEventListener("click", () => {
-  setSpeedTipsCollapsed(false);
-  els.speedTipsToggle.focus({ preventScroll: true });
-  els.speedTipsToggle.scrollIntoView({ block: "start" });
+els.speedTipsClose.addEventListener("click", () => els.speedTipsModal.close());
+// A click whose target is the <dialog> itself landed on its backdrop; one on its content did not.
+els.speedTipsModal.addEventListener("click", (e) => {
+  if (e.target === els.speedTipsModal) els.speedTipsModal.close();
 });
 
 let oauthTokens: OAuthTokenSet | null = null;

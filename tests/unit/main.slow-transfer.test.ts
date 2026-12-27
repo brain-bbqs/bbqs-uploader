@@ -7,7 +7,6 @@
 import "fake-indexeddb/auto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { bootMain, el, fakeFolderFile, flushMicrotasks, pickFolder, useFakeClock } from "./helpers/mainHarness";
-import { SPEED_TIPS_COLLAPSED_KEY } from "../../src/lib/settings";
 import { createHashPool } from "../../src/lib/etag-worker";
 import { uploadFile, type UploadOutcome } from "../../src/ui/processFile";
 
@@ -26,7 +25,6 @@ let scans: {
   reject: (error: Error) => void;
 }[] = [];
 let uploads: { onProgress: (bytesDone: number) => void; finish: (outcome: "done" | "error") => void }[] = [];
-const scrollIntoView = vi.fn();
 
 const hint = () => el("slow-transfer-hint");
 
@@ -65,9 +63,6 @@ async function finishScans(): Promise<void> {
 }
 
 beforeAll(async () => {
-  // jsdom has no layout, so no scrollIntoView either.
-  Element.prototype.scrollIntoView = scrollIntoView;
-  localStorage.setItem(SPEED_TIPS_COLLAPSED_KEY, "1");
   // Two uploads at a time, so that a third file of a batch waits its turn.
   Object.defineProperty(navigator, "hardwareConcurrency", { value: 2, configurable: true });
 
@@ -139,14 +134,12 @@ describe("the slow-transfer hint", () => {
     expect(changes).toEqual([]);
   });
 
-  it("opens the minimized recommendations card, scrolls there, and leaves the preference alone", () => {
-    expect(el("speed-tips-body").hidden).toBe(true);
+  it("opens the tips for faster uploads", () => {
+    const tips = el<HTMLDialogElement>("speed-tips-modal");
+    expect(tips.open).toBe(false);
     el("slow-transfer-btn").click();
-    expect(el("speed-tips-body").hidden).toBe(false);
-    expect(el("speed-tips-toggle").getAttribute("aria-expanded")).toBe("true");
-    expect(document.activeElement).toBe(el("speed-tips-toggle"));
-    expect(scrollIntoView.mock.contexts).toEqual([el("speed-tips-toggle")]);
-    expect(localStorage.getItem(SPEED_TIPS_COLLAPSED_KEY)).toBe("1");
+    expect(tips.open).toBe(true);
+    tips.close();
   });
 
   it("goes away when the scan finishes, and comes back for a slow upload", async () => {
