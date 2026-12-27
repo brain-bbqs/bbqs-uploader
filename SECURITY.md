@@ -152,16 +152,19 @@ the OAuth migration made #16's alert moot; it's the same sink, just renamed.
   `bbqs-uploader.oauth-pkce.v1` only between the redirect out to the archive
   and the redirect back.
 
-- Access tokens use `django-oauth-toolkit`'s unconfigured default lifetime
-  (~10 hours on the EMBER archive, per its settings). `createCurrentToken()` in
-  `src/lib/session.ts` renews the access token with the `refresh_token`, 60s
-  before it expires, on every connection check and on every archive request of
-  an upload and of its transfer reports; those requests also renew it when the
-  archive refuses it. So a batch can outlast an access token, and in practice a
-  signed-in user isn't prompted to re-authenticate every 10 hours, only when
-  the refresh token itself is invalidated, the user explicitly signs out (which
-  revokes the tokens via `/oauth/revoke_token/`), or stored settings are
-  cleared.
+- An access token lasts as long as the archive's token response says
+  (`expires_in`; its source sets one day). `createCurrentToken()` in
+  `src/lib/session.ts` renews it with the `refresh_token`, 60s before it
+  expires, on every connection check and on every archive request of an upload
+  and of its transfer reports; those requests also renew it when the archive
+  refuses it. So a batch can outlast an access token, and a signed-in user is
+  prompted to sign in again only when the refresh token itself is invalid, the
+  user explicitly signed out, or stored settings were cleared.
+
+- A sign-out revokes the refresh token via `/oauth/revoke_token/`, which ends
+  the access token too. Revoking only the access token would leave the refresh
+  token usable on the `django-oauth-toolkit` version the archive pins (3.2.0).
+  It is best effort: without a connection nothing is revoked.
 
 - Each refresh token works once, and using it also ends the access token that
   came with it (`ROTATE_REFRESH_TOKEN`, on by default). So renewals never run

@@ -1689,11 +1689,13 @@ els.configForm.addEventListener("submit", (e) => e.preventDefault());
 bindAccountMenu(els, {
   onSignIn: () => void startLogin(),
   onSignOut: () => {
-    // The stored ones, in case another tab renewed the sign-in: only those can still be revoked.
-    const tokens = settingsStore.load()?.oauth ?? oauthTokens;
+    // Another tab may have renewed this sign-in, or stored one of its own, so both are ended.
+    const stored = settingsStore.load()?.oauth;
+    const own = oauthTokens;
     saveSignIn(null);
     renderAuthUI();
-    if (tokens) void revokeToken(tokens);
+    if (own) void revokeToken(own);
+    if (stored && stored.accessToken !== own?.accessToken) void revokeToken(stored);
     void refreshDandisetOptions();
   },
 });
@@ -1702,6 +1704,7 @@ bindAccountMenu(els, {
 window.addEventListener("storage", ({ key, newValue }) => {
   if (key !== STORAGE_KEY || !newValue || !oauthTokens) return;
   if ((JSON.parse(newValue) as StoredArchiveSettings).oauth) return;
+  void revokeToken(oauthTokens);
   oauthTokens = null;
   renderAuthUI();
   void refreshDandisetOptions();

@@ -172,4 +172,6 @@ it("ends the uploads when another tab signs out, also if someone else signs in t
   expect(el("file-list").textContent).toContain("Authentication failed: please sign in again.");
   expect(accepted).toEqual([]);
   expect(refused).toEqual([]);
+  const revoked = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/oauth/revoke_token/"));
+  expect(revoked.map(([, init]) => new URLSearchParams(init?.body as string).get("token"))).toEqual(["rt-4"]);
 });

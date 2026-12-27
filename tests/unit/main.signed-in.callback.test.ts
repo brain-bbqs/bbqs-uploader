@@ -130,12 +130,13 @@ describe("OAuth callback sign-in", () => {
   });
 
   it("signs out: revokes the tokens and drops them from storage, keeping the dataset id", () => {
-    // As if another tab had renewed the sign-in: the archive no longer knows the tokens before it.
+    // As if another tab had renewed the sign-in, or signed in on its own.
     const renewed = { ...CALLBACK_TOKENS, accessToken: "renewed-elsewhere" };
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ dandisetId: "000123", oauth: renewed }));
     el("oauth-signout-btn").click();
     expect(el("oauth-signin-btn").hidden).toBe(false);
     expect(el("oauth-signed-in").hidden).toBe(true);
+    expect(revokeToken).toHaveBeenCalledWith(CALLBACK_TOKENS);
     expect(revokeToken).toHaveBeenCalledWith(renewed);
     expect(storedSettings().oauth).toBeUndefined();
     expect(storedSettings().dandisetId).toBe("000456");
