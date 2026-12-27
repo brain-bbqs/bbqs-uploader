@@ -4,7 +4,7 @@
 
 #### 🚀 Enhancement
 
-- Added a hint below the progress bars when a long upload runs slowly, which says whether the connection or the drive is slow and links to the recommendations for a faster transfer ([#121](https://github.com/brain-bbqs/bbqs-uploader/pull/121))
+- Added a hint below the progress bars when a long upload runs slowly, which says whether the connection or the drive is slow where it can tell, and links to the recommendations for a faster transfer ([#121](https://github.com/brain-bbqs/bbqs-uploader/pull/121))
 
 ## 1.3.20
 

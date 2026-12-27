@@ -18,6 +18,12 @@ export const SLOW_TRANSFER = {
   driveMaxSilenceMs: 60_000,
   /** A phase that is over sooner than this is not worth new equipment. */
   minSecondsLeft: 60 * 60,
+  /** The browser reads a file from the drive while it sends it, so a slow drive slows the upload as
+   *  well. The drive is ruled out as the cause only once the scan, which reads the same files, has
+   *  read them at least this many times as fast as they are being sent. */
+  driveRuledOutFactor: 3,
+  /** The scan has to have read this much before its speed says anything about the drive. */
+  minReadBytes: 1_000_000_000,
   /** With many small files the requests for each one set the pace, not the connection or the drive.
    *  So files of at least `largeFileBytes` have to make up this share of the bytes that moved. */
   largeFileBytes: 100_000_000,
@@ -34,7 +40,7 @@ export const SLOW_TRANSFER = {
 /** One sample a second is plenty for the average; the page checks up to once per animation frame. */
 const SAMPLE_EVERY_MS = 1000;
 
-/** What limits the phase: reading the files ("drive", the scan) or sending them ("network"). */
+/** The phase: reading the files ("drive", the scan) or sending them ("network", the upload). */
 export type TransferSide = "drive" | "network";
 
 export interface PhaseProgress {
@@ -45,13 +51,16 @@ export interface PhaseProgress {
 }
 
 export interface SlowTransfer {
+  /** The phase that is slow. For "network" that is the upload, whatever slows it down. */
   side: TransferSide;
   bytesPerSec: number;
+  /** For a slow upload: whether the drive is known to be much faster, which leaves the connection. */
+  driveRuledOut: boolean;
 }
 
 export interface SlowTransferMonitor {
   /** Adds bytes that `side` had moved by `now` for a file of `fileSize` bytes; negative when a part
-   *  starts over. */
+   *  starts over. Only what was really read or sent, not what a saved checksum spared. */
   addBytes(now: number, side: TransferSide, bytes: number, fileSize: number): void;
   /** The slow transfer to tell the user about at `now`, if any. */
   check(now: number, progress: Record<TransferSide, PhaseProgress>): SlowTransfer | null;
@@ -64,7 +73,9 @@ interface Sample {
   largeFileBytes: number;
 }
 
-interface SlowPhase extends SlowTransfer {
+interface SlowPhase {
+  side: TransferSide;
+  bytesPerSec: number;
   secondsLeft: number;
 }
 
@@ -77,8 +88,12 @@ function createPhaseMonitor(side: TransferSide, limitBytesPerSec: number, maxSil
   let silentSince: number | null = null;
   let samples: Sample[] = [];
   let slow: SlowPhase | null = null;
+  // All that moved and how long it took, kept after the phase is over. Without what came after a
+  // silence that is left out, which would look faster than it was.
+  let totalBytes = 0;
+  let totalMs = 0;
 
-  function reset(): void {
+  function startOver(): void {
     bytes = 0;
     largeFileBytes = 0;
     clock = 0;
@@ -123,18 +138,31 @@ function createPhaseMonitor(side: TransferSide, limitBytesPerSec: number, maxSil
   }
 
   return {
-    reset,
+    reset(): void {
+      startOver();
+      totalBytes = 0;
+      totalMs = 0;
+    },
+    /** The average speed of everything that moved since the last reset, or null when that is too
+     *  little to go by. */
+    overallBytesPerSec(minBytes: number): number | null {
+      return totalBytes >= minBytes && totalMs > 0 ? totalBytes / (totalMs / 1000) : null;
+    },
     addBytes(now: number, moved: number, fileSize: number): void {
       if (moved === 0) return;
       const silence = silentSince === null ? 0 : now - silentSince;
-      if (silence <= maxSilenceMs) clock += silence;
+      if (silence <= maxSilenceMs) {
+        clock += silence;
+        totalMs += silence;
+        totalBytes += moved;
+      }
       silentSince = now;
       bytes += moved;
       if (fileSize >= SLOW_TRANSFER.largeFileBytes) largeFileBytes += moved;
     },
     check(now: number, { status, bytesLeft }: PhaseProgress): SlowPhase | null {
       if (status === "over" || bytesLeft <= 0) {
-        reset();
+        startOver();
         return null;
       }
       silentSince = status === "running" ? (silentSince ?? now) : null;
@@ -151,13 +179,23 @@ export function createSlowTransferMonitor(): SlowTransferMonitor {
     drive: createPhaseMonitor("drive", SLOW_TRANSFER.driveBytesPerSec, SLOW_TRANSFER.driveMaxSilenceMs),
     network: createPhaseMonitor("network", SLOW_TRANSFER.networkBytesPerSec, SLOW_TRANSFER.networkMaxSilenceMs),
   };
-  let shownSide: TransferSide | null = null;
+  let shown: SlowTransfer | null = null;
+  let scanOverSince: number | null = null;
+
+  // While the scan runs, it and the upload share the drive, so its speed says nothing about how much
+  // of the drive the upload gets. The upload's average has to be free of that time as well.
+  function isDriveRuledOut(now: number, uploadBytesPerSec: number): boolean {
+    if (scanOverSince === null || now - scanOverSince < SLOW_TRANSFER.windowMs) return false;
+    const factor = SLOW_TRANSFER.driveRuledOutFactor / (shown?.driveRuledOut ? SLOW_TRANSFER.recoveryFactor : 1);
+    const readBytesPerSec = phases.drive.overallBytesPerSec(SLOW_TRANSFER.minReadBytes);
+    return readBytesPerSec !== null && readBytesPerSec >= uploadBytesPerSec * factor;
+  }
 
   // With both sides slow, the one with the longer time left is the one to improve.
   function pick(drive: SlowPhase | null, network: SlowPhase | null): SlowPhase | null {
     if (!drive || !network) return drive ?? network;
     const factor = SLOW_TRANSFER.recoveryFactor;
-    const margin = shownSide === "drive" ? factor : shownSide === "network" ? 1 / factor : 1;
+    const margin = shown?.side === "drive" ? factor : shown?.side === "network" ? 1 / factor : 1;
     return network.secondsLeft >= drive.secondsLeft * margin ? network : drive;
   }
 
@@ -166,21 +204,30 @@ export function createSlowTransferMonitor(): SlowTransferMonitor {
       phases[side].addBytes(now, bytes, fileSize);
     },
     check(now, progress) {
+      scanOverSince = progress.drive.status === "over" ? (scanOverSince ?? now) : null;
       const slow = pick(phases.drive.check(now, progress.drive), phases.network.check(now, progress.network));
-      shownSide = slow?.side ?? null;
-      return slow;
+      shown = slow && {
+        side: slow.side,
+        bytesPerSec: slow.bytesPerSec,
+        driveRuledOut: slow.side === "network" && isDriveRuledOut(now, slow.bytesPerSec),
+      };
+      return shown;
     },
     reset() {
       phases.drive.reset();
       phases.network.reset();
-      shownSide = null;
+      shown = null;
+      scanOverSince = null;
     },
   };
 }
 
-export function slowTransferMessage({ side, bytesPerSec }: SlowTransfer): string {
+export function slowTransferMessage({ side, bytesPerSec, driveRuledOut }: SlowTransfer): string {
   const speed = `${humanSize(bytesPerSec)}/s`;
-  return side === "network"
-    ? `Your upload is running at about ${speed}. A wired connection usually helps most.`
-    : `Your files are being read at about ${speed}. A faster drive, or a USB 3.0, USB-C or Thunderbolt connection, usually helps most.`;
+  if (side === "drive") {
+    return `Your files are being read at about ${speed}. A faster drive, or a USB 3.0, USB-C or Thunderbolt connection, may help.`;
+  }
+  return driveRuledOut
+    ? `Your upload is running at about ${speed}, much slower than your drive can read. A wired connection may help.`
+    : `Your upload is running at about ${speed}. The drive or the connection could be the cause.`;
 }

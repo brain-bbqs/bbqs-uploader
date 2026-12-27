@@ -21,7 +21,7 @@ const FILE_SIZE = 1_000_000_000_000;
 
 // How to move the scans and the uploads of the running batch along, each in the order they started.
 let scans: {
-  onProgress: (fraction: number) => void;
+  onProgress: (fraction: number, wasRead: boolean) => void;
   resolve: (etag: string) => void;
   reject: (error: Error) => void;
 }[] = [];
@@ -30,7 +30,7 @@ const scrollIntoView = vi.fn();
 
 const hint = () => el("slow-transfer-hint");
 
-const scanned = (bytesDone: number) => scans[0].onProgress(bytesDone / FILE_SIZE);
+const scanned = (bytesDone: number) => scans[0].onProgress(bytesDone / FILE_SIZE, true);
 const uploaded = (bytesDone: number) => uploads.at(-1)!.onProgress(bytesDone);
 
 /** Moves the file along at a steady speed, a step a second, from one second of its phase to another. */
@@ -125,7 +125,7 @@ describe("the slow-transfer hint", () => {
     await runAt(30 * 1024 * 1024, [55, 65], scanned);
     expect(hint().hidden).toBe(false);
     expect(el("slow-transfer-text").textContent).toBe(
-      "Your files are being read at about 30 MB/s. A faster drive, or a USB 3.0, USB-C or Thunderbolt connection, usually helps most.",
+      "Your files are being read at about 30 MB/s. A faster drive, or a USB 3.0, USB-C or Thunderbolt connection, may help.",
     );
   });
 
@@ -154,8 +154,9 @@ describe("the slow-transfer hint", () => {
     expect(hint().hidden).toBe(true);
     await runAt(4 * 1024 * 1024, [0, 65], uploaded);
     expect(hint().hidden).toBe(false);
+    // The scan read at 30 MB/s.
     expect(el("slow-transfer-text").textContent).toBe(
-      "Your upload is running at about 4.0 MB/s. A wired connection usually helps most.",
+      "Your upload is running at about 4.0 MB/s, much slower than your drive can read. A wired connection may help.",
     );
   });
 
@@ -248,7 +249,7 @@ describe("the slow-transfer hint", () => {
     // Less than an hour of work in each phase, with a file whose scan fails in between.
     await startBatchOf({ "short.bin": 10_000_000_000, "unreadable.bin": FILE_SIZE });
     scans[1].reject(new Error("The file could not be read."));
-    await runAt(4 * 1024 * 1024, [0, 65], (bytesDone) => scans[0].onProgress(bytesDone / 10_000_000_000));
+    await runAt(4 * 1024 * 1024, [0, 65], (bytesDone) => scans[0].onProgress(bytesDone / 10_000_000_000, true));
     expect(el("progress-footer-left").textContent).toBe("1 error, 2 cancelled");
     expect(hint().hidden).toBe(true);
     scans[0].resolve("etag");
@@ -314,6 +315,22 @@ describe("the slow-transfer hint", () => {
     expect(hint().hidden).toBe(true);
     await runAt(4 * 1024 * 1024, [0, 65], uploaded);
     expect(hint().hidden).toBe(false);
+    el("reset-all-btn").click();
+    await flushMicrotasks();
+  });
+
+  it("does not judge the drive by a file whose checksum was saved earlier", async () => {
+    await startBatch("scanned-before.bin");
+    // All of it is credited at once, and only one part is read again to check it.
+    scans[0].onProgress(0.999, false);
+    await vi.advanceTimersByTimeAsync(1000);
+    scans[0].onProgress(0.99906, true);
+    await finishScans();
+    await runAt(4 * 1024 * 1024, [0, 65], uploaded);
+    expect(hint().hidden).toBe(false);
+    expect(el("slow-transfer-text").textContent).toBe(
+      "Your upload is running at about 4.0 MB/s. The drive or the connection could be the cause.",
+    );
     el("reset-all-btn").click();
     await flushMicrotasks();
   });

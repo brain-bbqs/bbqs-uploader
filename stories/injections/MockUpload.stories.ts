@@ -96,7 +96,7 @@ function midTransfer(): UploadState {
 
 // On fixed files rather than random ones, so that every visual snapshot shows the same.
 function slowTransfer(): UploadState {
-  const slow: SlowTransfer = { side: "network", bytesPerSec: 4 * 1024 * 1024 };
+  const slow: SlowTransfer = { side: "network", bytesPerSec: 4 * 1024 * 1024, driveRuledOut: true };
   return {
     entries: localFolderFixture().slice(2, 8),
     rate: `${humanSize(slow.bytesPerSec)}/s`,

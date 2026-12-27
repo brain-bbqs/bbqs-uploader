@@ -43,7 +43,12 @@ import {
 import { createHashPool } from "./lib/etag-worker";
 import { openChecksumCache, checksumCacheKey } from "./lib/checksum-cache";
 import { planParts } from "./lib/etag";
-import { createSlowTransferMonitor, slowTransferMessage, type SlowTransfer } from "./lib/slow-transfer";
+import {
+  createSlowTransferMonitor,
+  slowTransferMessage,
+  type SlowTransfer,
+  type TransferSide,
+} from "./lib/slow-transfer";
 import { settingsStore, THEME_KEY, loadSpeedTipsCollapsed, saveSpeedTipsCollapsed } from "./lib/settings";
 import { startLogin, handleRedirectCallback, ensureFreshToken, revokeToken } from "./lib/oauth";
 import { generateMockDroppedFiles, mockPhaseDurationMs, simulateProgress } from "./lib/mockUpload";
@@ -131,7 +136,7 @@ function registerHashJob(
       // Skip bookkeeping for a file resetUploader() already forgot about (Reset clicked mid-scan).
       if (!hashJobs.has(file)) return;
       hashedFiles++;
-      reportHashBytes(file, file.size);
+      reportHashBytes(file, file.size, false);
       row.hideBadge();
       const stats = fileStats.get(file);
       if (stats) {
@@ -227,9 +232,9 @@ function startHashing(file: File, row: FileRow, relativePath: string): HashJob {
     hashPool.hash(
       file,
       parts,
-      (f) => {
+      (f, wasRead) => {
         row.setProgress(f * 0.999);
-        reportHashBytes(file, f * file.size);
+        reportHashBytes(file, f * file.size, wasRead);
       },
       signal,
       checksumCacheKey({ relativePath, name: file.name, size: file.size, lastModified: file.lastModified }),
@@ -241,23 +246,31 @@ function startHashing(file: File, row: FileRow, relativePath: string): HashJob {
 // a genuinely dropped) file instead of running it through the real hash pool.
 function startMockHashing(file: File, row: FileRow): HashJob {
   return registerHashJob(file, row, [], (signal) =>
-    simulateProgress(file.size, mockPhaseDurationMs(file.size), signal, (bytesDone) => {
+    simulateProgress(file.size, mockDurationMs(file, "drive"), signal, (bytesDone) => {
       row.setProgress(Math.min(0.999, file.size > 0 ? bytesDone / file.size : 1));
-      reportHashBytes(file, bytesDone);
+      reportHashBytes(file, bytesDone, false);
     }).then(() => "mock-etag"),
   );
 }
 
 // Debug-only escape hatch for looking at the slow-transfer hint: "?test&mock_upload=N&slow_transfer"
-// shows it for as long as the mock files upload, and gives those more time than usual. No effect on
-// a real upload; see docs/README.md.
-function readTestSlowTransferOverride(): boolean {
+// shows it for as long as the mock files upload, and gives those more time than usual. Nothing is
+// measured: the speed is made up, and the value picks the message ("connection", the default,
+// "unclear", or "drive", which shows it during the scan instead). No effect on a real upload; see
+// docs/README.md.
+function readTestSlowTransferOverride(): SlowTransfer | null {
   const params = new URLSearchParams(window.location.search);
-  return params.has("test") && params.has("slow_transfer");
+  if (!params.has("test") || !params.has("slow_transfer")) return null;
+  const cause = params.get("slow_transfer");
+  if (cause === "drive") return { side: "drive", bytesPerSec: 30 * 1024 * 1024, driveRuledOut: false };
+  return { side: "network", bytesPerSec: 4 * 1024 * 1024, driveRuledOut: cause !== "unclear" };
 }
 const slowTransferPreview = readTestSlowTransferOverride();
-const SLOW_PREVIEW: SlowTransfer = { side: "network", bytesPerSec: 4 * 1024 * 1024 };
 const SLOW_PREVIEW_STRETCH = 10;
+
+function mockDurationMs(file: File, side: TransferSide): number {
+  return mockPhaseDurationMs(file.size) * (slowTransferPreview?.side === side ? SLOW_PREVIEW_STRETCH : 1);
+}
 
 // Mock counterpart to uploadFile(): animates the "Uploading" phase instead of hitting the real
 // API, always finishing as "Done" unless cancelled — there's no real network to fail against.
@@ -273,8 +286,7 @@ async function mockUploadFile(
     await hashJob.promise;
     row.setProgress(0);
     row.setBadge("Uploading", "upload");
-    const durationMs = mockPhaseDurationMs(file.size) * (slowTransferPreview ? SLOW_PREVIEW_STRETCH : 1);
-    await simulateProgress(file.size, durationMs, abort.signal, (bytesDone) => {
+    await simulateProgress(file.size, mockDurationMs(file, "network"), abort.signal, (bytesDone) => {
       const fraction = file.size > 0 ? bytesDone / file.size : 1;
       row.setProgress(fraction);
       row.setStatus(`${(fraction * 100).toFixed(0)}%`);
@@ -379,7 +391,7 @@ function scheduleProgressUpdate(): void {
   });
 }
 
-function reportHashBytes(file: File, bytesDone: number): void {
+function reportHashBytes(file: File, bytesDone: number, wasRead: boolean): void {
   // A late progress tick from a scan resetUploader() already forgot about would otherwise
   // re-seed lastHashBytes and skew the next batch's totals.
   if (!hashJobs.has(file)) return;
@@ -389,7 +401,8 @@ function reportHashBytes(file: File, bytesDone: number): void {
   const rounded = Math.round(bytesDone);
   const prev = lastHashBytes.get(file) ?? 0;
   hashDoneBytes += rounded - prev;
-  slowTransfer.addBytes(performance.now(), "drive", rounded - prev, file.size);
+  // Bytes that were not read, such as those of a saved checksum, say nothing about the drive.
+  if (wasRead) slowTransfer.addBytes(performance.now(), "drive", rounded - prev, file.size);
   lastHashBytes.set(file, rounded);
   scheduleProgressUpdate();
 }
@@ -521,7 +534,9 @@ function updateProgressSummary(): void {
 function currentSlowTransfer(): SlowTransfer | null {
   const scanning = activeHashes.size > 0;
   const uploading = activeUploadTransfers > 0;
-  if (mockMode && slowTransferPreview) return uploading ? SLOW_PREVIEW : null;
+  if (mockMode && slowTransferPreview) {
+    return (slowTransferPreview.side === "drive" ? scanning : uploading) ? slowTransferPreview : null;
+  }
   return slowTransfer.check(performance.now(), {
     drive: {
       status: scanning ? "running" : "over",
