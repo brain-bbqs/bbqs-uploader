@@ -94,7 +94,7 @@ function midTransfer(): UploadState {
   return { entries: generateMockDroppedFiles(6), rate: "180 MB/s", eta: "~46 seconds" };
 }
 
-// On fixed files rather than random ones, so that every visual snapshot shows the same.
+// On fixed files, because the time left is worked out for their sizes.
 function slowTransfer(): UploadState {
   const slow: SlowTransfer = { side: "network", bytesPerSec: 4 * 1024 * 1024, driveRuledOut: true };
   return {

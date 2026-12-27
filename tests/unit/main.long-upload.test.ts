@@ -160,6 +160,29 @@ it("goes by the scan alone while that runs, not by the speed of the small files 
   await reset();
 });
 
+it("goes by the speed of the large files in a batch that is mostly those", async () => {
+  await startUploading(90 * MB, FILE_SIZE);
+  await finishScan(0);
+  await finishScan(1);
+  await runAt(MB, 65, 0, uploaded);
+  // The small file's speed would give more than 11 days.
+  expect(note()).toBeNull();
+  await runAt(20 * MB, 65, 0, (bytesDone) => uploads[1].onProgress(bytesDone));
+  expect(note()).toBe(`About 14 hours left. ${KEEP_AWAKE}`);
+
+  // A batch of its own, for which the speed of the small files is all there is.
+  el("cancel-all-btn").click();
+  await vi.advanceTimersByTimeAsync(5000);
+  await startUploading(...Array<number>(100).fill(90 * MB));
+  await finishScan(0);
+  await runAt(MB, 65, 0, uploaded);
+  for (const scan of scans) scan.resolve("etag");
+  await flushMicrotasks();
+  await runAt(MB, 10, 65 * MB, uploaded);
+  expect(note()).toBe(`About 2 hours left. ${KEEP_AWAKE}`);
+  await reset();
+});
+
 it("does not count what a failed file never sent as work that is left", async () => {
   await startUploading(FILE_SIZE, 200_000 * MB);
   await finishScan(0);
