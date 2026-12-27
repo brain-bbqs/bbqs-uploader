@@ -40,12 +40,13 @@ describe("frozen scanning", () => {
   it("Cancel all rejects the frozen scans; the blocked uploads then settle the batch", async () => {
     el("cancel-all-btn").click();
 
-    // The frozen jobs reject with AbortError (no bytes were ever hashed), the queue resumes,
+    // The frozen jobs reject with an interruption (no bytes were ever hashed), the queue resumes,
     // and each upload attempt is blocked by the signed-out config before any network use.
     await vi.waitFor(() => {
       expect(badges()).toEqual(["Blocked", "Blocked"]);
     });
     expect(el("progress-footer-left").textContent).toBe("2 blocked");
+    expect(el("progress-upload-files").textContent).toBe("2 of 2");
     expect(el("cancel-all-btn").hidden).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
   });

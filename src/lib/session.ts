@@ -65,20 +65,25 @@ export function createCurrentToken(store: TokenStore): CurrentToken {
   };
 }
 
-/** `apiFetch` with the access token of the moment, and a second try with a new one if the archive
- *  refuses it. Safe for every method: a refused request did nothing. */
-export async function sessionFetch<T>(cfg: SessionConfig, path: string, options?: ApiFetchOptions): Promise<T | null> {
+/** `apiFetch` for a request that is answered with a body, as all of this app's are: only a 204 has none. */
+async function fetchBody<T>(cfg: ArchiveConfig, path: string, options?: ApiFetchOptions): Promise<T> {
+  return (await apiFetch<T>(cfg, path, options))!;
+}
+
+/** Asks the archive with the access token of the moment, and a second time with a new one if it refuses
+ *  that. Safe for every method: a refused request did nothing. */
+export async function sessionFetch<T>(cfg: SessionConfig, path: string, options?: ApiFetchOptions): Promise<T> {
   const { currentToken } = cfg;
-  if (!currentToken) return apiFetch<T>(cfg, path, options);
+  if (!currentToken) return fetchBody<T>(cfg, path, options);
   const accessToken = await currentToken();
   // Without a token it would go out as an anonymous request, whose answer can be misleading.
   if (!accessToken) throw new ApiError("Not signed in.", 401);
   try {
-    return await apiFetch<T>({ ...cfg, accessToken }, path, options);
+    return await fetchBody<T>({ ...cfg, accessToken }, path, options);
   } catch (e) {
     if (!(e instanceof ApiError) || e.status !== 401) throw e;
     const renewed = await currentToken(accessToken);
     if (!renewed || renewed === accessToken) throw e;
-    return apiFetch<T>({ ...cfg, accessToken: renewed }, path, options);
+    return fetchBody<T>({ ...cfg, accessToken: renewed }, path, options);
   }
 }

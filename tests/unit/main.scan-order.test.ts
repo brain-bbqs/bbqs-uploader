@@ -4,6 +4,7 @@
 // pool and the per-file upload are fakes that move only when the test says so, on a fake clock.
 import "fake-indexeddb/auto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { InterruptedError } from "@brain-bbqs/utils";
 import { bootMain, el, fakeFolderFile, pickFolder } from "./helpers/mainHarness";
 import {
   fetchArchiveUser,
@@ -16,7 +17,8 @@ import { ensureFreshToken, handleRedirectCallback } from "../../src/lib/oauth";
 import { listRemoteFiles } from "../../src/lib/remote-listing";
 import { STORAGE_KEY } from "../../src/lib/settings";
 import { uploadTransferReport } from "../../src/lib/transfer-report";
-import { uploadFile, type UploadOutcome } from "../../src/ui/processFile";
+import type { UploadOutcome } from "../../src/lib/upload-outcome";
+import { uploadFile } from "../../src/ui/processFile";
 
 vi.mock("../../src/lib/oauth");
 vi.mock("../../src/lib/etag-worker");
@@ -103,7 +105,7 @@ beforeAll(async () => {
       new Promise((resolve, reject) => {
         const fail = () => reject(new Error("The file could not be read."));
         scans.push({ file, start: onStart!, onProgress, finish: () => resolve("etag"), fail });
-        signal!.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+        signal!.addEventListener("abort", () => reject(new InterruptedError()));
       }),
   });
   vi.mocked(uploadFile).mockImplementation(async (_row, file, _path, _cfg, _active, job, onUploadProgress) => {

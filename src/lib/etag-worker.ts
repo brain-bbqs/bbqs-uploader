@@ -1,5 +1,6 @@
+import { InterruptedError } from "@brain-bbqs/utils";
 import { combineDigests, type FilePart } from "@brain-bbqs/ember-client";
-import type { ChecksumCache } from "./checksum-cache";
+import { DIGEST_BYTES, type ChecksumCache } from "./checksum-cache";
 
 export type HashWorkerRequest =
   { type: "hash-part"; requestId: number; file: File; part: FilePart } | { type: "cancel"; requestId: number };
@@ -152,7 +153,7 @@ export function createHashPool(size: number, cache?: ChecksumCache): HashPool {
       const missing: FilePart[] = [];
       for (let i = 0; i < job.parts.length; i++) {
         if (cached.present[i]) {
-          job.partDigests.set(cached.digests.subarray(i * 16, (i + 1) * 16), i * 16);
+          job.partDigests.set(cached.digests.subarray(i * DIGEST_BYTES, (i + 1) * DIGEST_BYTES), i * DIGEST_BYTES);
           job.partsDone++;
           job.bytesDone += job.parts[i].size;
         } else {
@@ -163,7 +164,7 @@ export function createHashPool(size: number, cache?: ChecksumCache): HashPool {
         // Full hit: pull one part back out and re-hash it as the verification probe.
         const v = Math.floor(Math.random() * job.parts.length);
         const part = job.parts[v];
-        job.verify = { part, expected: job.partDigests.slice(v * 16, (v + 1) * 16) };
+        job.verify = { part, expected: job.partDigests.slice(v * DIGEST_BYTES, (v + 1) * DIGEST_BYTES) };
         job.partsDone--;
         job.bytesDone -= part.size;
         job.queue = [part];
@@ -211,7 +212,7 @@ export function createHashPool(size: number, cache?: ChecksumCache): HashPool {
         cache.putPart(job.cacheKey, job.parts, part.number, digest);
       }
       job.partDigests.fill(0);
-      job.partDigests.set(digest, (part.number - 1) * 16);
+      job.partDigests.set(digest, (part.number - 1) * DIGEST_BYTES);
       job.partsDone = 1;
       job.bytesDone = part.size;
       job.queue = job.parts.filter((p) => p !== part);
@@ -221,7 +222,7 @@ export function createHashPool(size: number, cache?: ChecksumCache): HashPool {
       return;
     }
     job.verify = undefined;
-    job.partDigests.set(digest, (part.number - 1) * 16);
+    job.partDigests.set(digest, (part.number - 1) * DIGEST_BYTES);
     if (cache && job.cacheKey) cache.putPart(job.cacheKey, job.parts, part.number, digest);
     job.bytesDone += part.size - lastBytes;
     job.onProgress(job.bytesDone / job.file.size, true);
@@ -233,7 +234,7 @@ export function createHashPool(size: number, cache?: ChecksumCache): HashPool {
     hash(file, parts, onProgress, signal, cacheKey, onStart) {
       return new Promise<string>((resolve, reject) => {
         if (signal?.aborted) {
-          reject(new DOMException("Upload cancelled.", "AbortError"));
+          reject(new InterruptedError());
           return;
         }
         const job: HashJobState = {
@@ -241,7 +242,7 @@ export function createHashPool(size: number, cache?: ChecksumCache): HashPool {
           parts,
           queue: null,
           nextQueued: 0,
-          partDigests: new Uint8Array(parts.length * 16),
+          partDigests: new Uint8Array(parts.length * DIGEST_BYTES),
           partsDone: 0,
           bytesDone: 0,
           cacheKey: cache ? cacheKey : undefined,
@@ -253,7 +254,7 @@ export function createHashPool(size: number, cache?: ChecksumCache): HashPool {
           removeAbortListener: () => {},
         };
         if (signal) {
-          const onAbort = () => settle(job, new DOMException("Upload cancelled.", "AbortError"));
+          const onAbort = () => settle(job, new InterruptedError());
           job.removeAbortListener = () => signal.removeEventListener("abort", onAbort);
           signal.addEventListener("abort", onAbort, { once: true });
         }

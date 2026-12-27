@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { InterruptedError } from "@brain-bbqs/utils";
 import {
   generateMockDroppedFiles,
   mockPhaseDurationMs,
@@ -91,19 +92,18 @@ describe("simulateProgress", () => {
     expect(reported.every((b, i) => i === 0 || b >= reported[i - 1])).toBe(true);
   });
 
-  it("rejects with an AbortError immediately when the signal is already aborted", async () => {
+  it("rejects with an interruption immediately when the signal is already aborted", async () => {
     stubFrames();
     const controller = new AbortController();
     controller.abort();
     const onProgress = vi.fn();
 
     const err = await simulateProgress(1000, 30, controller.signal, onProgress).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(DOMException);
-    expect((err as DOMException).name).toBe("AbortError");
+    expect(err).toBeInstanceOf(InterruptedError);
     expect(onProgress).not.toHaveBeenCalled();
   });
 
-  it("stops mid-animation and rejects with an AbortError when cancelled", async () => {
+  it("stops mid-animation and rejects with an interruption when cancelled", async () => {
     stubFrames();
     const controller = new AbortController();
     const reported: number[] = [];
@@ -116,8 +116,7 @@ describe("simulateProgress", () => {
     await new Promise((r) => setTimeout(r, 10));
 
     const err = await settled;
-    expect(err).toBeInstanceOf(DOMException);
-    expect((err as DOMException).name).toBe("AbortError");
+    expect(err).toBeInstanceOf(InterruptedError);
     // The animation genuinely stopped: no further ticks after the abort.
     expect(reported.length).toBe(ticksAtAbort);
     expect(reported[reported.length - 1] ?? 0).toBeLessThan(1000);

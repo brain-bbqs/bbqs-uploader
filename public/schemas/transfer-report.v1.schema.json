@@ -96,7 +96,7 @@
         "status": {
           "type": "string",
           "enum": ["pending", "blocked", "cancelled", "error", "replaced", "done"],
-          "description": "\"pending\" means the file had not settled when the report was generated: it was still waiting its turn, or still being scanned or uploaded (see UploadOutcome in src/ui/processFile.ts for the rest)."
+          "description": "\"pending\" means the file had not settled when the report was generated: it was still waiting its turn, or still being scanned or uploaded (see src/lib/upload-outcome.ts for the rest)."
         }
       }
     }

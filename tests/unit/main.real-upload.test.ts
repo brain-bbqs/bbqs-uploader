@@ -6,6 +6,7 @@
 // non-Error), and a mid-batch Reset with its late hash/upload stragglers.
 import "fake-indexeddb/auto";
 import { beforeAll, describe, expect, it, vi, type MockInstance } from "vitest";
+import { InterruptedError } from "@brain-bbqs/utils";
 import { bootMain, el, fakeFolderFile, pickFolder, selectOnly } from "./helpers/mainHarness";
 import {
   fetchArchiveUser,
@@ -17,7 +18,8 @@ import { STORAGE_KEY } from "../../src/lib/settings";
 import { ensureFreshToken, handleRedirectCallback } from "../../src/lib/oauth";
 import { listRemoteFiles } from "../../src/lib/remote-listing";
 import { createHashPool } from "../../src/lib/etag-worker";
-import { uploadFile, type UploadOutcome } from "../../src/ui/processFile";
+import type { UploadOutcome } from "../../src/lib/upload-outcome";
+import { uploadFile } from "../../src/ui/processFile";
 import { uploadTransferReport, type TransferReport } from "../../src/lib/transfer-report";
 
 vi.mock("../../src/lib/oauth");
@@ -122,7 +124,7 @@ beforeAll(async () => {
         // r3.bin simulates a worker whose settle outlives the abort: Reset's abort is ignored
         // and the job later resolves against an already-forgotten file.
         if (file.name !== "r3.bin") {
-          signal?.addEventListener("abort", () => reject(new DOMException("Upload cancelled.", "AbortError")), {
+          signal?.addEventListener("abort", () => reject(new InterruptedError()), {
             once: true,
           });
         }

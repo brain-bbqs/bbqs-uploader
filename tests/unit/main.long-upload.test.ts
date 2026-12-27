@@ -4,6 +4,7 @@
 // only when the test says so, on fake timers. The limits are covered by long-upload.test.ts.
 import "fake-indexeddb/auto";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { InterruptedError } from "@brain-bbqs/utils";
 import {
   bootMain,
   el,
@@ -14,7 +15,8 @@ import {
   useFakeClock,
 } from "./helpers/mainHarness";
 import { createHashPool } from "../../src/lib/etag-worker";
-import { uploadFile, type UploadOutcome } from "../../src/ui/processFile";
+import type { UploadOutcome } from "../../src/lib/upload-outcome";
+import { uploadFile } from "../../src/ui/processFile";
 
 vi.mock("../../src/lib/etag-worker");
 vi.mock("../../src/ui/processFile", async (importOriginal) => ({
@@ -120,7 +122,7 @@ beforeAll(async () => {
     hash: (_file, _parts, onProgress, signal) =>
       new Promise<string>((resolve, reject) => {
         scans.push({ onProgress, resolve, reject });
-        signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+        signal?.addEventListener("abort", () => reject(new InterruptedError()), { once: true });
       }),
   });
   vi.mocked(uploadFile).mockImplementation(async (_row, _file, _path, _cfg, activeUploads, job, onProgress) => {

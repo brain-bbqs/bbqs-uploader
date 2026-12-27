@@ -96,7 +96,7 @@ describe("OAuth callback sign-in", () => {
   it("points View on EMBER at the selected dataset's sourcedata/raw files", () => {
     const link = el<HTMLAnchorElement>("view-dataset-link");
     expect(link.hidden).toBe(false);
-    expect(link.href).toContain("/dandiset/000123/draft/files?location=sourcedata%2Fraw");
+    expect(link.href).toMatch(/\/dandiset\/000123\/draft\/files\?location=sourcedata%2Fraw$/);
     // Signed in with a real dataset id, so the read-only archive browse is on offer too.
     expect(el("load-remote-btn").hidden).toBe(false);
   });

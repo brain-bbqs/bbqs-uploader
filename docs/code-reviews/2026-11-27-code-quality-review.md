@@ -113,29 +113,32 @@ None: this is the first review kept at this location.
 - **Confidence it's safe**: **Medium**. No test imports anything from `src/main.ts` except the harness's dynamic import. 26 `main.*` suites and 67 integration tests assert on the DOM the moved code writes. Top-level `await` and microtask depth are not pinned tightly (the mock-upload suites have about 17 turns of headroom). What lowers the rating: the stories have no type check (NV-2) and no unit test, so their half is guarded only by the Storybook build and Chromatic, where the drift listed above will appear as diffs to accept. The extraction itself was not run in this review.
 - **Verification**: `npm run typecheck && npm run lint && npm test && npm run test:integration && npm run build-storybook`, then review the Chromatic diffs of "Components/Upload card", "Components/Selection tree" and "Components/Remote contents banner".
 
-#### ARC-2: The destination prefix `sourcedata/raw` is spelled six times in `src/` <a id="arc-2"></a>
+#### ARC-2: The destination prefix `sourcedata/raw` is spelled six times in `src/` (`APPLIED`) <a id="arc-2"></a>
 
 - **Location**: `src/lib/remote-listing.ts:5` (`REMOTE_PREFIX`), `src/ui/processFile.ts:32`, `src/lib/transfer-report.ts:18`, `src/main.ts:1165` (twice), `src/main.ts:1208`. The hidden folder `.transfer`: `src/lib/remote-listing.ts:49`, `src/lib/transfer-report.ts:18`. `src/main.ts:876` derives the form without the slash by regular expression.
 - **Issue**: where uploads land is the fact that the "already on EMBER" diff, the browse, the transfer report and the row paths must agree on, and each states it on its own: `["sourcedata", "raw", ...]`, `"sourcedata/raw/"` (twice), `"sourcedata/raw"`, and a template literal. Changing the destination takes six edits in four files, and nothing fails if one is missed: `tests/unit/remote-listing.test.ts:33` builds its expectation from `REMOTE_PREFIX` itself.
 - **Proposed change**: in `src/lib/remote-listing.ts` define `export const REMOTE_DIR = "sourcedata/raw";`, derive `REMOTE_PREFIX` as `` `${REMOTE_DIR}/` ``, and add `export const TRANSFER_REPORT_DIR = ".transfer";`. Then: `processFile.ts:32` starts its prefix from the constant; `main.ts:1165` uses `REMOTE_PREFIX` and its length; `main.ts:1208` and `:876` use `REMOTE_DIR`; `transfer-report.ts:18` uses `` `${REMOTE_PREFIX}${TRANSFER_REPORT_DIR}/…` ``; `HIDDEN_BROWSE_DIRS` lists `TRANSFER_REPORT_DIR`. Two traps: `main.ts:1208` needs the form without the slash (a doubled slash would go unnoticed, since `:1166` absorbs it), and the report path must stay out of `sanitizePath`, which strips the leading dot (`transfer-report.ts:10-13`).
 - **Confidence it's safe**: **High**. The derived strings equal today's for 76 combinations of folder and file name through `sanitizePath` (the form tried was `sanitizePath(REMOTE_PREFIX + relativePath, …)`). With the change applied in a throwaway copy, typecheck and lint are clean and 346 tests pass.
 - **Verification**: `npm run typecheck && npm test && npm run test:integration`. Tests that pin the strings: `tests/unit/processFile.test.ts:63`, `:69`; `tests/unit/transfer-report.test.ts:54-56`; `tests/integration/folder-drop.spec.ts:25`.
+- **Applied**, and also for the console message about a listing that failed. The listing test states the folder itself now, instead of taking it from the constant that it checks.
 
-#### ARC-3: The upload outcome set lives in the UI layer and is restated in six more places <a id="arc-3"></a>
+#### ARC-3: The upload outcome set lives in the UI layer and is restated in six more places (`APPLIED`) <a id="arc-3"></a>
 
 - **Location**: `src/ui/processFile.ts:14` (the union). `src/lib/transfer-report.ts:2` (a `src/lib/` module importing the type from `src/ui/`) and `:30`. `src/main.ts:287` (initial counts), `:444` (sum), `:474-480` (footer text), `:1440-1444` (reset). `src/schemas/transfer-report.v1.schema.json:97` (enum). `tests/unit/transfer-report.schema.test.ts:73` (a hand-written list).
 - **Issue**: adding one outcome takes edits in seven places, and one is checked. OBSERVED by experiment: with a sixth value added to the union and to `:287` (which `tsc` does demand, TS2741), `tsc` exits 0 and all 346 tests pass, while the sum, the reset, the footer, the schema enum and the schema test's own list all lack the value. The test named "enumerates every real status value" compares the schema with a list written in the test, and nothing checks that list's type annotation (NV-2). Separately, `transfer-report.ts:2` is the only import in `src/lib/` that points at `src/ui/`.
 - **Proposed change**: a new `src/lib/upload-outcome.ts` with `export const UPLOAD_OUTCOMES = ["blocked", "cancelled", "error", "replaced", "done"] as const;` and `export type UploadOutcome = (typeof UPLOAD_OUTCOMES)[number];`. `processFile.ts` and `transfer-report.ts` import the type from there (`processFile.ts` re-exports it so other importers keep working). `main.ts` builds `counts` from the list, sums with `UPLOAD_OUTCOMES.reduce(...)` and resets with a loop. The schema test compares the enum with `["pending", ...UPLOAD_OUTCOMES]`, and the schema description at `:98` points at the new file. Afterwards a new outcome is two edits (the list and the schema enum), and the test fails if they differ. Keep the list out of any module a test automocks: placed in `etag-worker.ts`, three tests fail, because automocking empties arrays.
 - **Confidence it's safe**: **High**. Tried in a throwaway copy (the list in a new `src/lib/` module; counts built, summed and reset from it): typecheck and lint clean, 346 tests pass, coverage floors hold. The key order of `counts` changes; nothing iterates it.
 - **Verification**: `npm run typecheck && npm test`. No test pins the reset or most of the sum (dropping any line of `:1440-1444` still passes), so read that part of the diff.
+- **Applied** without the re-export: everything imports the type from the new file. The sum adds up the counts themselves, which are built from the list.
 
-#### ARC-4: A cancelled operation is built three ways and recognized two ways <a id="arc-4"></a>
+#### ARC-4: A cancelled operation is built three ways and recognized two ways (`APPLIED`) <a id="arc-4"></a>
 
 - **Location**: built as `new DOMException("Aborted", "AbortError")` at `src/main.ts:195`, `src/lib/mockUpload.ts:95`, `:102`, `src/lib/remote-listing.ts:29`; as `new DOMException("Upload cancelled.", "AbortError")` at `src/lib/etag-worker.ts:233`, `:252`; as `new Error("Upload cancelled.")` at `src/lib/s3-upload.ts:32`, `:49`. Recognized by `e instanceof DOMException && e.name === "AbortError"` at `src/main.ts:148`, `:267`, `src/ui/processFile.ts:102`, and by `/cancelled/i.test(message)` at `src/lib/s3-upload.ts:55`.
 - **Issue**: cancellation is a cross-cutting concern solved again at each of twelve sites. The S3 path depends on the wording of a message: if the text at `:32` changed, the test at `:55` would stop matching and an abort would wait out a 1.5 second retry backoff.
 - **Proposed change** (the behavior-preserving part): in `src/lib/errors.ts` add `abortError(message = "Aborted")`, which returns the `DOMException`, and `isAbortError(e)`, which holds today's predicate. Use them at the six `DOMException` sites, keeping each message, and at the three predicate sites. Keep them out of `etag-worker.ts`, which one suite automocks. What `s3-upload.ts` throws is NV-9.
 - **Confidence it's safe**: **High**. Traced: no cancel message reaches the page (the cancel branches only set the "Cancelled" badge), and no test asserts "Aborted". With `isAbortError` in `errors.ts`, 346 tests pass.
 - **Verification**: `npm run typecheck && npm test && npm run test:integration`. `tests/unit/etag-worker.test.ts:168` and `tests/unit/s3-upload.test.ts:131-145` pin the two messages that stay.
+- **Applied** together with [NV-9](#nv-9), so with the shared package's `InterruptedError`, `isInterruption` and `throwIfInterrupted` instead of helpers of this app's own. The hash worker keeps its private class, so that it does not take an interrupted read of a file for a cancel.
 
 #### ARC-5: Test-override URL parameters are read in six places <a id="arc-5"></a>
 
@@ -145,13 +148,14 @@ None: this is the first review kept at this location.
 - **Confidence it's safe**: **High** for the per-call form (tried: 346 tests pass, typecheck and lint clean). Parsing once at boot instead fails one test.
 - **Verification**: `npm run typecheck && npm test && npm run test:integration`. The eight specs under `tests/integration/injections/` drive every parameter.
 
-#### ARC-6: The MD5 digest length is a constant in one module and a bare 16 in two others <a id="arc-6"></a>
+#### ARC-6: The MD5 digest length is a constant in one module and a bare 16 in two others (`APPLIED`) <a id="arc-6"></a>
 
 - **Location**: `src/lib/checksum-cache.ts:17` (`DIGEST_BYTES`, not exported; used at `:241`, `:249`). Bare `16` at `src/lib/etag-worker.ts:153` (three times), `:164` (twice), `:211`, `:221`, `:241`, and at `src/lib/transfer-report.ts:70`, `:72`.
 - **Issue**: the hash pool and the cache index into the same buffer layout (16 bytes per part, in part order) and must agree. One names the number; the other repeats it eight times.
 - **Proposed change**: export `DIGEST_BYTES` from `checksum-cache.ts` and use it in `etag-worker.ts`, which already imports that module's types. CON-1 removes the two uses in `transfer-report.ts`. The shared package exports no such constant.
 - **Confidence it's safe**: **High**. Tried: typecheck, lint and format clean, 346 tests pass.
 - **Verification**: `npm run typecheck && npm test`.
+- **Applied** as proposed.
 
 ### Dead code
 
@@ -192,13 +196,14 @@ None: this is the first review kept at this location.
 
 ### Duplication
 
-#### DUP-1: The asset-listing pagination loop is written twice, and its page step is in the shared package <a id="dup-1"></a>
+#### DUP-1: The asset-listing pagination loop is written twice, and its page step is in the shared package (`APPLIED`) <a id="dup-1"></a>
 
 - **Location**: `src/lib/remote-listing.ts:25-41`, `src/lib/upload-pipeline.ts:116-129`.
 - **Issue**: both build the same endpoint, fetch a page, read `results`, and compute the next path with `page.next.replace(cfg.api, "")` followed by a `/^https?:\/\//` test. The first file's comment (`:7-8`) says it follows the second. The installed `@brain-bbqs/ember-client` 0.2.0 exports `nextPagePath(cfg, next)` for exactly that step (`node_modules/@brain-bbqs/ember-client/dist/api.js`). The copies already differ in small ways: named limits in one (`LISTING_PAGE_SIZE`, `LISTING_MAX_PAGES`), a bare `100` and `20` in the other; `?? []` in one, `|| []` in the other.
 - **Proposed change**: in both loops write `url = nextPagePath(cfg, page.next);` and drop the regular-expression line. Optionally name the two limits in `upload-pipeline.ts`. A shared page iterator is possible but not needed. If one is written, keep each query string byte for byte: `tests/integration/helpers/auth.ts:20-22` matches the listing URL exactly.
 - **Confidence it's safe**: **High**, with one stated difference. For a `next` that is not an absolute URL (a relative path, or `//host/x`), today's code follows it and `nextPagePath` stops. INFERRED that the archive returns absolute `next` URLs (the Django REST framework default); every test input is absolute, foreign or null. Tried: 346 tests pass.
 - **Verification**: `npm run typecheck && npm test`. `tests/unit/remote-listing.test.ts:46`, `:62` and `tests/unit/upload-pipeline.test.ts:163-176` cover the same-host and foreign-host pages.
+- **Applied**, with names for the two limits in `upload-pipeline.ts` as well.
 
 #### DUP-2: The per-phase statistics object is built four times (`APPLIED`) <a id="dup-2"></a>
 
@@ -251,21 +256,23 @@ None: this is the first review kept at this location.
 
 ### Consolidation
 
-#### CON-1: The transfer report computes its etag by hand <a id="con-1"></a>
+#### CON-1: The transfer report computes its etag by hand (`APPLIED`) <a id="con-1"></a>
 
 - **Location**: `src/lib/transfer-report.ts:69-74`; `src/lib/etag.ts:6`.
 - **Issue**: plan the parts, hash each into a `parts.length * 16` buffer, combine. That is `computeDandiEtag(blob, parts)`, which `createEtag(...)` already returns next to `planParts` and `hashPart` (`node_modules/@brain-bbqs/ember-client/dist/etag.js`, `computeDandiEtagWith`). `etag.ts:6` takes only two of the three.
 - **Proposed change**: `export const { planParts, hashPart, computeDandiEtag } = createEtag({...})`, then `const etag = await computeDandiEtag(file, parts);` in `transfer-report.ts`, dropping its `combineDigests` import.
 - **Confidence it's safe**: **High**. Tried: 346 tests pass, and a script produced identical etags for six sizes from 1 byte to 130 MB (one to three parts). The suites that mock `src/lib/etag` spread the original module, so the new export is real in them.
 - **Verification**: `npm run typecheck && npm test`.
+- **Applied** as proposed.
 
-#### CON-2: Eight call sites assert that the API answered with a body <a id="con-2"></a>
+#### CON-2: Eight call sites assert that the API answered with a body (`APPLIED`) <a id="con-2"></a>
 
 - **Location**: `src/lib/remote-listing.ts:30-33`; `src/lib/upload-pipeline.ts:39-46`, `:51-54`, `:95-98`, `:108-110`, `:120-123`, `:144-147`, `:149-152`.
 - **Issue**: `apiFetch<T>` returns `T | null` (null for a 204), so each call is written `(await apiFetch<T>(…))!`. Eight of the 23 non-null assertions under `src/` state one assumption: these endpoints never answer 204.
 - **Proposed change**: one wrapper in a new `src/lib/archive-api.ts`, `export async function apiJson<T>(cfg, path, options?): Promise<T> { return (await apiFetch<T>(cfg, path, options))!; }`, with the assumption stated once in its comment. The eight sites call it.
 - **Confidence it's safe**: **High**. Tried in a throwaway copy: typecheck and lint clean, 346 tests pass. Behavior is identical, including for an unexpected 204.
 - **Verification**: `npm run typecheck && npm run lint && npm test`.
+- **Applied** in `sessionFetch` (`src/lib/session.ts`) instead of a new file. It came after this review: seven of the eight sites had moved to it, and the listing uses it now, too.
 
 ### Cleanup
 
@@ -400,13 +407,13 @@ None: this is the first review kept at this location.
 - **To decide**: a convention, for example "scan" for what the user sees and "hash" in code, applied to internal names during ARC-1; and whether the schema's next major version aligns its two fields.
 - **Decided**: "scan" in what the user sees and "hash" in internal names, applied during ARC-1. Stored data, report fields and the URL parameter keep their names.
 
-#### NV-9: The S3 path signals cancellation with a plain `Error` <a id="nv-9"></a>
+#### NV-9: The S3 path signals cancellation with a plain `Error` (`APPLIED`) <a id="nv-9"></a>
 
 - **Location**: `src/lib/s3-upload.ts:32`, `:49`, `:55`.
 - **Observation**: see ARC-4. Throwing an `AbortError` here, or adopting `InterruptedError`, `isInterruption` and `throwIfInterrupted` from `@brain-bbqs/utils` (which the client package's own hashing already uses), would leave one representation.
 - **Why it is not a quality change**: it changes a thrown type. With the message kept, exactly one test fails (`tests/unit/s3-upload.test.ts:145`, which compares with `new Error("Upload cancelled.")`). `isInterruption` is a wider predicate than today's; no reachable value was found where the two differ (346 tests pass with it).
 - **To decide**: whether to converge on the shared package's interruption helpers.
-- **Decided**: converge on the shared package's interruption helpers, together with ARC-4.
+- **Applied** with the shared package's interruption helpers, together with [ARC-4](#arc-4). A part whose request the browser itself ended is no cancel and is sent again now, as after a network error; before, its file failed.
 
 #### NV-10: Two user-facing texts from an earlier design (`APPLIED`) <a id="nv-10"></a>
 
@@ -427,7 +434,7 @@ Under the project's rules, each pull request that touches `src/` or `configs/` n
 5. **Renames**: CL-1, CL-2, CL-3. Later than ARC-1 (fewer places to rename) and, if NV-2 is accepted, after it (misses in tests and stories then fail the type check).
 6. **Tests and CI configuration**: DUP-6, DC-4. Verify with `npm test && npm run test:integration`; DC-4 has no local check.
 
-The Needs verification items are all applied or decided, as noted at each. NV-9 goes with group 2 and NV-8 with group 4.
+The Needs verification items are all applied or decided, as noted at each. NV-8 goes with group 4.
 
 ## Not changed (deliberately)
 

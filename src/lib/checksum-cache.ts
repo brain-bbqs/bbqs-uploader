@@ -14,7 +14,8 @@ const DB_NAME = "bbqs-uploader.checksum-cache";
 const DB_VERSION = 1;
 const STORE = "files";
 const LAST_USED_INDEX = "lastUsed";
-const DIGEST_BYTES = 16;
+/** The size of the MD5 of one part. */
+export const DIGEST_BYTES = 16;
 /** Digest records evicted least-recently-used past this total; hygiene, not a hard requirement
  * (10MB holds records for tens of thousands of files). */
 const DEFAULT_MAX_BYTES = 10 * 2 ** 20;
@@ -37,7 +38,7 @@ export function checksumCacheKey(id: FileIdentity): string {
 }
 
 export interface CachedDigests {
-  /** parts.length * 16 bytes in part order; only stretches with present[i] true are valid. */
+  /** parts.length * DIGEST_BYTES in part order; only stretches with present[i] true are valid. */
   digests: Uint8Array;
   present: boolean[];
 }

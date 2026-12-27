@@ -1,4 +1,4 @@
-import { sanitizeFilename, sanitizePath } from "@brain-bbqs/utils";
+import { isInterruption, sanitizeFilename, sanitizePath, throwIfInterrupted } from "@brain-bbqs/utils";
 import {
   ApiError,
   configProblems,
@@ -8,11 +8,11 @@ import {
   type FilePart,
 } from "@brain-bbqs/ember-client";
 import { createFileRow, type FileRow } from "./fileRow";
+import { REMOTE_DIR } from "../lib/remote-listing";
 import type { SessionConfig } from "../lib/session";
+import type { UploadOutcome } from "../lib/upload-outcome";
 import { uploadBlob, findExistingAsset, createOrReplaceAsset } from "../lib/upload-pipeline";
 import { UNREADABLE_FILE_MESSAGE, UPLOADER_MESSAGES } from "../lib/errors";
-
-export type UploadOutcome = "blocked" | "cancelled" | "error" | "replaced" | "done";
 
 /** A background hash already started (or completed) for a file — see `startHashing` in main.ts. */
 export interface HashJob {
@@ -30,7 +30,7 @@ export function queueFileRow(
   withCheckbox = false,
 ): { row: FileRow; path: string } {
   const id = `file-${fileCounter++}`;
-  const prefix = ["sourcedata", "raw", ...relativePath.split("/").filter(Boolean)].join("/");
+  const prefix = [REMOTE_DIR, ...relativePath.split("/").filter(Boolean)].join("/");
   const path = sanitizePath(prefix, sanitizeFilename(file.name));
   const row = createFileRow(container, file, id, path, withCheckbox);
   return { row, path };
@@ -70,7 +70,7 @@ export async function uploadFile(
     row.setBadge("Uploading", "upload");
     const existing = await findExistingAsset(cfg, path);
     // Without this, a file cancelled during the lookup would still open an upload on the archive.
-    abort.signal.throwIfAborted();
+    throwIfInterrupted(abort.signal);
 
     // --- 3. Blob upload --------------------------------------------------
     const { blobId, reused } = await uploadBlob(
@@ -89,7 +89,7 @@ export async function uploadFile(
     // --- 4. Asset registration -------------------------------------------
     // The requests around the parts are not aborted, so a Cancel during one of them has to take effect
     // here: the file must not appear in the dataset after it.
-    abort.signal.throwIfAborted();
+    throwIfInterrupted(abort.signal);
     await createOrReplaceAsset(cfg, path, blobId, existing?.asset_id ?? null, file.type || undefined);
 
     if (existing) {
@@ -103,9 +103,9 @@ export async function uploadFile(
     onUploadProgress?.(file.size);
     return existing ? "replaced" : "done";
   } catch (e) {
-    // The AbortError check catches a hash cancelled via "Cancel all" before this upload's own
-    // controller existed (hashJob.promise rejects with it when awaited above).
-    if (abort.signal.aborted || (e instanceof DOMException && e.name === "AbortError")) {
+    // The second check catches a scan cancelled via "Cancel all" before this upload's own controller
+    // existed (hashJob.promise rejects with an interruption when awaited above).
+    if (abort.signal.aborted || isInterruption(e)) {
       // Bytes stay uncredited here (unlike the error path below): crediting a cancelled file's
       // remaining bytes would jump the summary bar straight to "done" instead of freezing where
       // the cancel actually landed. renderPhaseBar's `stopped` handling still stops the rate/ETA

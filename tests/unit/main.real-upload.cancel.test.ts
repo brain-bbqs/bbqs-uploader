@@ -4,6 +4,7 @@
 // finish at once and two files upload at a time, so any further file of a batch waits its turn.
 import "fake-indexeddb/auto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { InterruptedError } from "@brain-bbqs/utils";
 import { bootMain, el, fakeFolderFile, pickFolder, selectOnly, useFakeClock } from "./helpers/mainHarness";
 import {
   fetchArchiveUser,
@@ -105,7 +106,7 @@ beforeAll(async () => {
   vi.mocked(uploadBlob).mockImplementation(
     (_cfg, file, _etag, _parts, progress, signal) =>
       new Promise((resolve, reject) => {
-        const stop = () => reject(new Error("Upload cancelled."));
+        const stop = () => reject(new InterruptedError());
         sent.set(file.name, { progress, stop, finish: () => resolve({ blobId: "blob", reused: false }) });
         // A lingering one is in the middle of a request that has to be answered first.
         if (!file.name.startsWith("lingering")) signal!.addEventListener("abort", stop);

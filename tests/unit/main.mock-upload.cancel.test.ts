@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Boots src/main.ts with "?test&mock_upload=9" and cancels the simulated pipeline, one batch of its
 // files after another: the first mid-upload (mockUploadFile's abort catch), the second mid-scan
-// (registerHashJob's AbortError catch), one with a file still waiting for its turn, and the later
+// (registerHashJob's check for an interruption), one with a file still waiting for its turn, and the later
 // of two batches that overlap, plus the beforeunload guard that only arms while uploads are in
 // flight. Separate file from main.mock-upload.test.ts because module state persists per boot.
 // Same clock scheme as that file: boot on real timers, phases driven on fake timers (rAF +
