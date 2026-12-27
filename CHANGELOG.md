@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.3.30
+
+#### 🚀 Enhancement
+
+- Scanned files one after another instead of all at the same time, so each one can be uploaded as soon as its own scan is done, and not close to the end of the whole scan. Small files go first, so that a huge one does not hold them up, and large ones are uploaded next to them. The files of an upload that you start while another one is being scanned wait until that scan is done ([#132](https://github.com/brain-bbqs/bbqs-uploader/pull/132))
+- Showed on each file of an upload whether it is waiting, being scanned or scanned, and an error as soon as its scan fails ([#132](https://github.com/brain-bbqs/bbqs-uploader/pull/132))
+- Showed the time left of an upload that takes hours as soon as files have been sent for a minute, and not only after the scan ([#132](https://github.com/brain-bbqs/bbqs-uploader/pull/132))
+- Stopped naming the drive as the cause of a scan that is slow only because files are uploaded from the same drive at the same time ([#132](https://github.com/brain-bbqs/bbqs-uploader/pull/132))
+
+#### 🐛 Bug Fix
+
+- Fixed the time left in folders with many small files: it could be days for an upload of less than an hour, or missing for one of several hours ([#132](https://github.com/brain-bbqs/bbqs-uploader/pull/132))
+- Showed the message about a stalled upload also when not even the first bytes of a file get through ([#132](https://github.com/brain-bbqs/bbqs-uploader/pull/132))
+- Corrected the speeds of single files in the dataset's transfer reports: that of a scan no longer counts the time a file waited for its turn, nor the parts that were not read again because their checksum was saved earlier, and content that EMBER already had gets no upload speed ([#132](https://github.com/brain-bbqs/bbqs-uploader/pull/132))
+
 ## 1.3.29
 
 #### 🚀 Enhancement

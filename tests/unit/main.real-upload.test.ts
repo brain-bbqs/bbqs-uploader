@@ -111,9 +111,14 @@ beforeAll(async () => {
   vi.mocked(uploadTransferReport).mockResolvedValue(undefined);
 
   vi.mocked(createHashPool).mockReturnValue({
-    hash: (file, _parts, onProgress, signal) =>
+    hash: (file, _parts, onProgress, signal, _cacheKey, onStart) =>
       new Promise<string>((resolve, reject) => {
-        hashCalls.push({ file, onProgress, resolve });
+        onStart!();
+        const finish = (etag: string) => {
+          onProgress(1, true);
+          resolve(etag);
+        };
+        hashCalls.push({ file, onProgress, resolve: finish });
         // r3.bin simulates a worker whose settle outlives the abort: Reset's abort is ignored
         // and the job later resolves against an already-forgotten file.
         if (file.name !== "r3.bin") {
@@ -130,10 +135,11 @@ beforeAll(async () => {
       switch (file.name) {
         case "ok1.bin":
         case "eta.bin":
+          onUploadProgress?.(file.size * 0.999);
           onUploadProgress?.(file.size);
           return "done";
         case "ok2.bin":
-          onUploadProgress?.(file.size);
+          onUploadProgress?.(file.size); // at once, as for content that the archive already has
           return "replaced";
         case "can1.bin":
           onUploadProgress?.(40); // partial transfer before the (simulated) cancel
@@ -227,7 +233,7 @@ describe("a real (non-mock) upload batch", () => {
     // The frozen clock makes every recorded duration 0, so rates settle to 0 MBps.
     expect(byName.get("ok1.bin")!.checksum).toMatchObject({ MBps: 0 });
     expect(byName.get("ok1.bin")!.upload).toMatchObject({ MBps: 0 });
-    expect(byName.get("ok2.bin")!.status).toBe("replaced");
+    expect(byName.get("ok2.bin")).toMatchObject({ status: "replaced", upload: null });
     // A cancel with partial transfer still records its achieved rate; one without stays null.
     expect(byName.get("can1.bin")!.upload).toMatchObject({ MBps: 0 });
     expect(byName.get("can0.bin")!.upload).toBeNull();

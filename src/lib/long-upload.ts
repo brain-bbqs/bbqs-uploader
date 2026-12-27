@@ -1,3 +1,5 @@
+import type { TimeLeft } from "./time-left";
+
 /** What to tell the user about an upload that takes hours, whatever its speed. */
 export const LONG_UPLOAD = {
   /** With less time left than this there is nothing to say. */
@@ -44,20 +46,6 @@ export function createStallWatch(): StallWatch {
       silentMs = 0;
     },
   };
-}
-
-export interface TimeLeft {
-  seconds: number;
-  /** Whether it can only be longer than that. */
-  isMinimum: boolean;
-}
-
-/** The time until a batch that still has something to send is done, from the time left in each phase,
- *  null where it is not known. While the scan runs, only its own time counts: the small files are
- *  sent first, and their speed says nothing about the large ones. */
-export function batchTimeLeft(scanning: boolean, scanSeconds: number | null, uploadSeconds: number | null): TimeLeft {
-  const seconds = scanning ? scanSeconds : uploadSeconds;
-  return { seconds: seconds ?? 0, isMinimum: scanning || seconds === null };
 }
 
 export interface LongUploadNote {

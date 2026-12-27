@@ -117,7 +117,8 @@ export async function uploadFile(
     // of reach for Cancel and Reset once the controller is dropped below.
     abort.abort();
     onUploadProgress?.(file.size);
-    await reportUploadError(e, row, file, cfg);
+    console.error(e);
+    await showFileError(e, row, file, cfg);
     return "error";
   } finally {
     activeUploads.delete(abort);
@@ -135,15 +136,15 @@ async function isReadable(file: File): Promise<boolean> {
   }
 }
 
-async function reportUploadError(e: unknown, row: FileRow, file: File, cfg: ArchiveConfig): Promise<void> {
+/** Marks a row as failed and says why; with `cfg`, also what keeps the archive out of reach. */
+export async function showFileError(e: unknown, row: FileRow, file: File, cfg?: ArchiveConfig): Promise<void> {
   row.setBadge("Error", "err");
-  console.error(e);
   if (!(await isReadable(file))) {
     row.setStatus(UNREADABLE_FILE_MESSAGE, "err");
     return;
   }
   let msg = friendlyError(e, UPLOADER_MESSAGES);
-  if (e instanceof ApiError && e.status === 0) {
+  if (cfg && e instanceof ApiError && e.status === 0) {
     try {
       msg += ` ${await diagnoseCors(cfg)}`;
     } catch {

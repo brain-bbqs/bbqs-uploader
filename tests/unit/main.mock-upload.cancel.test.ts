@@ -92,8 +92,7 @@ describe("cancelling a mock batch", () => {
     expect(staged().map((r) => badgeOf(r).textContent)).toEqual(["Scanning", "Scanning"]);
     expect(el("cancel-all-btn").hidden).toBe(false);
 
-    // Some scan progress first, so the partial-scan stats path runs; 300ms is well inside the
-    // ~1664ms animation.
+    // Some scan progress first; 300ms is well inside the ~1664ms animation.
     await vi.advanceTimersByTimeAsync(300);
     el("cancel-all-btn").click();
     await flushMicrotasks();
@@ -112,7 +111,7 @@ describe("cancelling a mock batch", () => {
     const staged = () => rows().filter((r) => r.title.includes("/third/"));
     el("upload-all-btn").click();
     await vi.advanceTimersByTimeAsync(1400);
-    expect(staged().map((r) => badgeOf(r).hidden)).toEqual([false, false, true]);
+    expect(staged().map((r) => badgeOf(r).textContent)).toEqual(["Uploading", "Uploading", "Scanned"]);
 
     el("cancel-all-btn").click();
     await flushMicrotasks();

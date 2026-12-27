@@ -51,7 +51,8 @@ export interface FileTransferStats {
   sizeBytes: number;
   // null (rather than omitted) when no chunk/byte of this phase was ever processed (e.g. a
   // checksum or upload cancelled before its first progress tick, or an upload never attempted
-  // because it was blocked), and for a checksum still being computed when the report was written.
+  // because it was blocked, or with nothing to send because the archive already had the content),
+  // and for a checksum still being computed when the report was written.
   // A cancellation with partial progress still records the rate it achieved up to that point, and
   // so does an upload that is still running.
   checksum: PhaseStats | null;

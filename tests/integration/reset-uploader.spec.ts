@@ -4,11 +4,11 @@ import { mockUploadApi } from "./helpers/api-mock";
 import { dropFile } from "./helpers/drop";
 
 // Regression test for a bug reported on this PR: clicking "Reset" while an upload batch was still
-// running cleared `hashJobs` out from under runQueue's still-in-flight loop. The next queued file
+// running cleared `hashJobs` out from under the uploads that were still running. The next queued file
 // then hit `hashJobs.get(file)` returning undefined, and `uploadFile()` read `.promise` off that
 // `undefined`, landing in its catch block as a bogus "Cannot read properties of undefined (reading
 // 'promise')" error (logged via `console.error`) instead of being cleanly dropped by Reset.
-// See main.ts's `if (!job) return;` guard in the runQueue worker.
+// See the `if (!job) return;` guard in main.ts's startUpload().
 test("Reset mid-upload does not log an error and leaves the uploader empty", async ({ page }) => {
   const consoleErrors: string[] = [];
   page.on("console", (m) => {

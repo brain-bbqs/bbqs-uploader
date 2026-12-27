@@ -29,6 +29,7 @@ class FakeWorker {
       this.emit({ type: "cancelled", requestId: msg.requestId });
     } else {
       this.pending.set(msg.requestId, { file: msg.file, part: msg.part });
+      FakeWorker.handedOut.push(`${msg.file.size}:${msg.part.number}`);
     }
   }
 
@@ -65,6 +66,9 @@ class FakeWorker {
     this.pending.delete(next.value);
     this.emit({ type: "error", requestId: next.value, message });
   }
+
+  /** Every part handed to a worker, in order, as "<size of its file>:<number of the part>". */
+  static handedOut: string[] = [];
 
   static pendingCount(): number {
     return FakeWorker.instances.reduce((n, w) => n + w.pending.size, 0);
@@ -133,6 +137,7 @@ function fakeCache(get: (key: string, parts: FilePart[]) => Promise<CachedDigest
 
 beforeEach(() => {
   FakeWorker.instances = [];
+  FakeWorker.handedOut = [];
   vi.stubGlobal("Worker", FakeWorker);
 });
 
@@ -338,21 +343,65 @@ describe("createHashPool", () => {
     expect(await a).toBe((await oracle(fileA, partsA)).etag);
   });
 
-  it("skips fully claimed jobs when cycling the round-robin queue", async () => {
-    const fileA = makeFile(100);
-    const fileB = makeFile(200);
-    const partsA = makeParts([100]);
-    const partsB = makeParts([100, 100]);
-    const pool = createHashPool(3);
+  it("hashes one file after another, and says when the turn of each has come", async () => {
+    const [fileA, fileB] = [makeFile(500), makeFile(200)];
+    const [partsA, partsB] = [makeParts([100, 100, 100, 100, 100]), makeParts([100, 100])];
+    const [onStartA, onStartB] = [vi.fn(), vi.fn()];
+    const pool = createHashPool(2);
 
-    // A's lone part is claimed first; handing out B's two parts then has to cycle past A.
-    const a = pool.hash(fileA, partsA, () => {});
-    const b = pool.hash(fileB, partsB, () => {});
-    expect(FakeWorker.pendingCount()).toBe(3);
+    const a = pool.hash(fileA, partsA, () => {}, undefined, undefined, onStartA);
+    const b = pool.hash(fileB, partsB, () => {}, undefined, undefined, onStartB);
+    const [workerA, workerB] = FakeWorker.instances;
+    for (const worker of [workerA, workerB, workerA]) await worker.completeNext();
+    expect(FakeWorker.handedOut).toEqual(["500:1", "500:2", "500:3", "500:4", "500:5"]);
+    expect(onStartB).not.toHaveBeenCalled();
+
+    // While the last part of A is still being hashed, B gets the worker that has nothing left to do.
+    await workerB.completeNext();
+    expect(FakeWorker.handedOut.slice(5)).toEqual(["200:1"]);
+    expect(onStartB).toHaveBeenCalledTimes(1);
     await drain();
 
     expect(await a).toBe((await oracle(fileA, partsA)).etag);
     expect(await b).toBe((await oracle(fileB, partsB)).etag);
+    expect(onStartA).toHaveBeenCalledTimes(1);
+    expect(onStartB).toHaveBeenCalledTimes(1);
+  });
+
+  describe("while the cache is still asked for the first file", () => {
+    async function start() {
+      let answerA!: (cached: null) => void;
+      const cache = fakeCache((key) =>
+        key === "a" ? new Promise((resolve) => (answerA = resolve)) : Promise.resolve(null),
+      );
+      const pool = createHashPool(1, cache);
+      const abortA = new AbortController();
+      const a = pool.hash(makeFile(100), makeParts([100]), () => {}, abortA.signal, "a");
+      const b = pool.hash(makeFile(200), makeParts([100, 100]), () => {}, undefined, "b");
+      await new Promise((r) => setTimeout(r, 0));
+      return { a, b, abortA, answerA: () => answerA(null) };
+    }
+
+    it("lets no other file overtake it, which would then have to wait", async () => {
+      const { a, b, answerA } = await start();
+      expect(FakeWorker.handedOut).toEqual([]);
+      answerA();
+      await new Promise((r) => setTimeout(r, 0));
+      await drain();
+      await Promise.all([a, b]);
+      expect(FakeWorker.handedOut).toEqual(["100:1", "200:1", "200:2"]);
+    });
+
+    it("goes on with the others when that one is cancelled", async () => {
+      const { a, b, abortA, answerA } = await start();
+      abortA.abort();
+      await expect(a).rejects.toMatchObject({ name: "AbortError" });
+      answerA();
+      await new Promise((r) => setTimeout(r, 0));
+      await drain();
+      await b;
+      expect(FakeWorker.handedOut).toEqual(["200:1", "200:2"]);
+    });
   });
 
   it("ignores worker messages for requests it no longer tracks", async () => {

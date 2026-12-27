@@ -72,6 +72,8 @@ export async function uploadBlob(
     const sent = partBytes.reduce((a, b) => a + b, 0);
     onProgress(Math.min(sent / file.size, 0.999));
   };
+  // From here on it takes its time for the bytes and not for the requests.
+  reportProgress();
   await runQueue(serverParts, PARALLEL_PARTS, async (sp, i) => {
     const local = parts.at(sp.part_number - 1);
     if (!local || local.size !== sp.size) {

@@ -87,11 +87,11 @@
         "sizeBytes": { "type": "integer", "minimum": 0 },
         "checksum": {
           "oneOf": [{ "$ref": "#/$defs/phaseStats" }, { "type": "null" }],
-          "description": "null when not a single chunk was hashed before the job settled (e.g. cancelled immediately), or when it had not settled yet; otherwise the rate achieved, whether the checksum finished or was cancelled partway through."
+          "description": "null when nothing was read before the job settled (e.g. cancelled before the file's turn came), or when it had not settled yet; otherwise the rate achieved, whether the checksum finished or was cancelled partway through. startedAt is when the file's turn came, and MBps counts only the bytes that were read: of a file whose checksum was saved earlier, that is one part, read again as a check. In older reports startedAt is when the whole batch started, so MBps also counts the time the file waited and is mostly far too low. It counts saved parts as well, which can make it far too high."
         },
         "upload": {
           "oneOf": [{ "$ref": "#/$defs/phaseStats" }, { "type": "null" }],
-          "description": "null when there is no rate to give (blocked, errored, cancelled immediately, not started yet, or just about to settle); otherwise the rate achieved, whether the upload finished, was cancelled partway through, or was still running when the report was generated (completedAt is then that moment, and status is \"pending\")."
+          "description": "null when there is no rate to give (blocked, errored, cancelled immediately, nothing sent because the archive already had the content, not started yet, or just about to settle); otherwise the rate achieved, whether the upload finished, was cancelled partway through, or was still running when the report was generated (completedAt is then that moment, and status is \"pending\"). Older reports also give a rate for content that the archive already had, although nothing was sent."
         },
         "status": {
           "type": "string",

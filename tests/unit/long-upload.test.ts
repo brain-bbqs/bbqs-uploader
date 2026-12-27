@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { batchTimeLeft, createLongUploadNote, createStallWatch } from "../../src/lib/long-upload";
+import { createLongUploadNote, createStallWatch } from "../../src/lib/long-upload";
 
 const MINUTE = 60;
 const HOUR = 60 * MINUTE;
@@ -65,19 +65,6 @@ describe("createStallWatch", () => {
     expect(run(130)).toBe(true);
     watch.reset();
     expect(run(100)).toBe(false);
-  });
-});
-
-describe("batchTimeLeft", () => {
-  it("is the rest of the scan as a minimum while that runs, whatever the upload's estimate", () => {
-    expect(batchTimeLeft(true, 3 * HOUR, null)).toEqual({ seconds: 3 * HOUR, isMinimum: true });
-    expect(batchTimeLeft(true, 3 * HOUR, 80 * HOUR)).toEqual({ seconds: 3 * HOUR, isMinimum: true });
-    expect(batchTimeLeft(true, null, 80 * HOUR)).toEqual({ seconds: 0, isMinimum: true });
-  });
-
-  it("is the upload's estimate after the scan, once there is one", () => {
-    expect(batchTimeLeft(false, null, null)).toEqual({ seconds: 0, isMinimum: true });
-    expect(batchTimeLeft(false, null, 8 * HOUR)).toEqual({ seconds: 8 * HOUR, isMinimum: false });
   });
 });
 
