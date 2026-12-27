@@ -191,17 +191,11 @@ it("goes by the speed of the small files once mostly those are left", async () =
   await startUploading(FILE_SIZE, ...Array<number>(100).fill(90 * MB));
   for (const scan of scans) scan.resolve("etag");
   await flushMicrotasks();
-  await runAt(20 * MB, 65, 0, uploaded);
-  expect(note()).toBe(`About 14 hours left. ${KEEP_AWAKE}`);
+  // The archive already has the large file, so it never gives a speed.
   uploaded(FILE_SIZE);
   uploads[0].finish("done");
   await flushMicrotasks();
-  // At the speed of the large file, they would take minutes.
-  for (let i = 1; i <= 20; i++) {
-    await runAt(MB, 90, 0, uploads[i].onProgress);
-    uploads[i].finish("done");
-    await flushMicrotasks();
-  }
+  await runAt(MB, 65, 0, uploads[1].onProgress);
   expect(note()).toBe(`About 2 hours left. ${KEEP_AWAKE}`);
   await reset();
 });

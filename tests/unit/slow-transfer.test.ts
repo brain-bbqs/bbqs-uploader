@@ -426,17 +426,17 @@ describe("secondsLeft", () => {
       monitor.addBytes(second * 1000, "network", 50e6, 1000e9);
       check(second * 1000, 1000e9);
     }
-    expect(monitor.secondsLeft("network", false)).toBeNull();
+    expect(monitor.uploadSecondsLeft(false)).toBeNull();
     monitor.addBytes(60_000, "network", 50e6, 1000e9);
     expect(check(60_000, 1000e9)).toBeNull();
-    expect(monitor.secondsLeft("network", false)).toBeCloseTo(20_000);
-    expect(monitor.secondsLeft("drive", false)).toBeNull();
+    expect(monitor.uploadSecondsLeft(false)).toBeCloseTo(20_000);
+    expect(monitor.scanSecondsLeft()).toBeNull();
 
     // The archive already had the next file.
     check(600_000, 500e9);
-    expect(monitor.secondsLeft("network", false)).toBeCloseTo(10_000);
+    expect(monitor.uploadSecondsLeft(false)).toBeCloseTo(10_000);
     monitor.check(601_000, { drive: over, network: over });
-    expect(monitor.secondsLeft("network", false)).toBeNull();
+    expect(monitor.uploadSecondsLeft(false)).toBeNull();
   });
 
   /** Sends at a steady speed for some minutes, with 1 TB left all the time. */
@@ -458,20 +458,20 @@ describe("secondsLeft", () => {
   it("hardly follows a slow minute, but does follow a lasting change of speed, up or down", () => {
     const { monitor, sendFor } = startSending();
     sendFor(120, 50e6, 1000e9);
-    expect(monitor.secondsLeft("network", true)).toBeCloseTo(20_000);
+    expect(monitor.uploadSecondsLeft(true)).toBeCloseTo(20_000);
     sendFor(1, 1e6, 1000e9);
-    expect(monitor.secondsLeft("network", true)).toBeLessThan(23_000);
+    expect(monitor.uploadSecondsLeft(true)).toBeLessThan(23_000);
     sendFor(30, 5e6, 1000e9);
-    expect(monitor.secondsLeft("network", true)).toBeGreaterThan(130_000);
+    expect(monitor.uploadSecondsLeft(true)).toBeGreaterThan(130_000);
     sendFor(30, 50e6, 1000e9);
-    expect(monitor.secondsLeft("network", true)).toBeLessThan(23_000);
+    expect(monitor.uploadSecondsLeft(true)).toBeLessThan(23_000);
   });
 
   it("averages the whole scan, which an upload next to it slows down for a while", () => {
     const monitor = createSlowTransferMonitor();
-    const read = (from: number, to: number, bytesPerSec: number) => {
+    const read = (from: number, to: number, bytesPerSec: number, fileSize = 1000e9) => {
       for (let second = from; second < to; second++) {
-        if (second > 0) monitor.addBytes(second * 1000, "drive", bytesPerSec, 1000e9);
+        if (second > 0) monitor.addBytes(second * 1000, "drive", bytesPerSec, fileSize);
         monitor.check(second * 1000, {
           drive: { status: "running", bytesLeft: 1000e9 },
           network: { status: "waiting", bytesLeft: 1000e9 },
@@ -480,21 +480,44 @@ describe("secondsLeft", () => {
     };
     read(0, 3601, 100e6);
     read(3601, 7201, 20e6);
-    expect(monitor.secondsLeft("drive", true)).toBeCloseTo(1000e9 / 60e6);
+    expect(monitor.scanSecondsLeft()).toBeCloseTo(1000e9 / 60e6);
+
+    // Small files that are read faster make the least time shorter; slower ones do not make it longer.
+    read(7201, 10801, 180e6, 1e6);
+    expect(monitor.scanSecondsLeft()).toBeCloseTo(1000e9 / 100e6);
+    monitor.reset();
+    read(0, 3601, 1e6, 1e6);
+    read(3601, 7201, 100e6);
+    expect(monitor.scanSecondsLeft()).toBeCloseTo(1000e9 / 100e6);
+  });
+
+  it("does not take a scan that takes turns with many small files for a slow one", () => {
+    const monitor = createSlowTransferMonitor();
+    for (let second = 0; second <= 600; second++) {
+      if (second > 0) {
+        monitor.addBytes(second * 1000, "drive", 95e6, 10e6);
+        monitor.addBytes(second * 1000, "drive", 5e6, 20e9);
+      }
+      monitor.check(second * 1000, {
+        drive: { status: "running", bytesLeft: 1000e9 },
+        network: { status: "waiting", bytesLeft: 1000e9 },
+      });
+    }
+    expect(monitor.scanSecondsLeft()).toBeCloseTo(10_000);
   });
 
   it("can leave out small files, before the large ones and between them", () => {
     const { monitor, sendFor } = startSending();
     sendFor(30, 1e6, 1e6);
-    expect(monitor.secondsLeft("network", true)).toBeNull();
-    expect(monitor.secondsLeft("network", false)).toBeCloseTo(1_000_000);
+    expect(monitor.uploadSecondsLeft(true)).toBeNull();
+    expect(monitor.uploadSecondsLeft(false)).toBeCloseTo(1_000_000);
     sendFor(2, 50e6, 1000e9);
-    expect(monitor.secondsLeft("network", true)).toBeCloseTo(20_000, -3);
-    const before = monitor.secondsLeft("network", true);
+    expect(monitor.uploadSecondsLeft(true)).toBeCloseTo(20_000, -3);
+    const before = monitor.uploadSecondsLeft(true);
     sendFor(30, 1e6, 1e6);
-    expect(monitor.secondsLeft("network", true)).toBe(before);
+    expect(monitor.uploadSecondsLeft(true)).toBe(before);
 
     monitor.reset();
-    expect(monitor.secondsLeft("network", false)).toBeNull();
+    expect(monitor.uploadSecondsLeft(false)).toBeNull();
   });
 });

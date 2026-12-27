@@ -73,10 +73,14 @@ export interface SlowTransferMonitor {
   addBytes(now: number, side: TransferSide, bytes: number, fileSize: number): void;
   /** The slow transfer to tell the user about at `now`, if any. */
   check(now: number, progress: Record<TransferSide, PhaseProgress>): SlowTransfer | null;
-  /** The estimated seconds until the phase is done, as of the last check, slow or not. Null when the
-   *  phase is over, or did not run for long enough to tell. With `largeFilesOnly`, when mostly
-   *  large files are left, only their speed counts: small ones take their time for the requests. */
-  secondsLeft(side: TransferSide, largeFilesOnly: boolean): number | null;
+  /** The estimated seconds until the upload is done, as of the last check, slow or not. Null when it
+   *  is over, or did not run for long enough to tell. With `largeFilesOnly`, when mostly large files
+   *  are left, only their speed counts: small ones take their time for the requests. */
+  uploadSecondsLeft(largeFilesOnly: boolean): number | null;
+  /** The same for the scan, but the least it can take: at the speed of all files or of the large
+   *  ones, whichever is faster. The scan takes turns between the files, so with many small ones the
+   *  large ones move slowly at first. */
+  scanSecondsLeft(): number | null;
   reset(): void;
 }
 
@@ -300,7 +304,12 @@ export function createSlowTransferMonitor(): SlowTransferMonitor {
       };
       return shown;
     },
-    secondsLeft: (side, largeFilesOnly) => phases[side].secondsLeft(largeFilesOnly),
+    uploadSecondsLeft: (largeFilesOnly) => phases.network.secondsLeft(largeFilesOnly),
+    scanSecondsLeft() {
+      const ofAll = phases.drive.secondsLeft(false);
+      const ofLarge = phases.drive.secondsLeft(true);
+      return ofAll === null || ofLarge === null ? (ofAll ?? ofLarge) : Math.min(ofAll, ofLarge);
+    },
     reset() {
       phases.drive.reset();
       phases.network.reset();

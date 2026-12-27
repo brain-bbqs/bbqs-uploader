@@ -596,8 +596,11 @@ function currentTimeLeft(): TimeLeft | null {
   const { drive, network } = phaseProgress();
   if (network.status === "over" || network.bytesLeft <= 0) return null;
   const mostlyLargeFiles = pendingLargeFileBytes >= pendingBytes * SLOW_TRANSFER.largeFileShare;
-  const secondsLeft = (side: TransferSide) => slowTransfer.secondsLeft(side, mostlyLargeFiles);
-  return batchTimeLeft(drive.status !== "over", secondsLeft("drive"), secondsLeft("network"));
+  return batchTimeLeft(
+    drive.status !== "over",
+    slowTransfer.scanSecondsLeft(),
+    slowTransfer.uploadSecondsLeft(mostlyLargeFiles),
+  );
 }
 
 function currentSlowTransfer(): SlowTransfer | null {
