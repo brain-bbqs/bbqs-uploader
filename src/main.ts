@@ -1704,6 +1704,8 @@ bindAccountMenu(els, {
 window.addEventListener("storage", ({ key, newValue }) => {
   if (key !== STORAGE_KEY || !newValue || !oauthTokens) return;
   if ((JSON.parse(newValue) as StoredArchiveSettings).oauth) return;
+  // Late news: this sign-in was stored after that sign-out.
+  if (settingsStore.load()?.oauth?.accessToken === oauthTokens.accessToken) return;
   void revokeToken(oauthTokens);
   oauthTokens = null;
   renderAuthUI();

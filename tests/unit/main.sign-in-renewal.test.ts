@@ -88,6 +88,10 @@ const partsReached = (files: number) => vi.waitFor(() => expect(sendParts).toHav
 function storeElsewhere(oauth?: OAuthTokenSet): void {
   const newValue = JSON.stringify({ dandisetId: "000123", oauth });
   localStorage.setItem(STORAGE_KEY, newValue);
+  announceStored(newValue);
+}
+
+function announceStored(newValue: string): void {
   window.dispatchEvent(new StorageEvent("storage", { key: STORAGE_KEY, newValue }));
 }
 
@@ -158,6 +162,13 @@ it("keeps the sign-in that another tab renewed when a dataset is picked", async 
   el("dandiset-id").dispatchEvent(new Event("change"));
   await flushMicrotasks();
   expect(signIn()).toEqual(renewed);
+});
+
+it("stays signed in when the news of an earlier sign-out arrives late", () => {
+  storeElsewhere({ accessToken: "at-4", refreshToken: "rt-4", expiresAt: Date.now() + LIFETIME });
+  announceStored(JSON.stringify({ dandisetId: "000123" }));
+  expect(el("oauth-signed-in").hidden).toBe(false);
+  expect(signIn()?.accessToken).toBe("at-4");
 });
 
 it("ends the uploads when another tab signs out, also if someone else signs in there", async () => {
