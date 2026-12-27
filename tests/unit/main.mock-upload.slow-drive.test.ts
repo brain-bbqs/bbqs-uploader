@@ -1,20 +1,16 @@
 // @vitest-environment jsdom
-// Boots src/main.ts with "?test&mock_upload=2&slow_transfer=drive": the simulated scans take longer
-// than usual and carry the slow-transfer hint for as long as they run. See
+// Boots src/main.ts with "?test&mock_upload=4&slow_transfer=drive": the simulated scans run at the
+// speed that the slow-transfer hint states, for hours. See
 // main.mock-upload.slow-transfer.test.ts for the plain "slow_transfer".
 import "fake-indexeddb/auto";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { bootMain, el } from "./helpers/mainHarness";
 
-// Both pinned 10 MB files take 600 + log2(10)*200 ≈ 1264ms to upload (see mockUpload.ts), and
-// ten times that to scan.
-const PHASE_MS = 600 + Math.log2(10) * 200;
-
 beforeAll(async () => {
-  vi.spyOn(Math, "random").mockReturnValue(0);
-  await bootMain("?test&mock_upload=2&slow_transfer=drive");
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
+  await bootMain("?test&mock_upload=4&slow_transfer=drive");
   await vi.waitFor(() => {
-    expect(document.querySelectorAll("#file-list .file-item")).toHaveLength(2);
+    expect(document.querySelectorAll("#file-list .file-item")).toHaveLength(4);
   });
   vi.useFakeTimers({
     toFake: ["setInterval", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame", "performance"],
@@ -25,15 +21,13 @@ afterAll(() => {
   vi.useRealTimers();
 });
 
-it("shows the drive hint during the mock scan only", async () => {
+it("scans the mock files at the speed of the hint, with the hours that this leaves at least", async () => {
   el("upload-all-btn").click();
-  await vi.advanceTimersByTimeAsync(PHASE_MS * 9);
+  await vi.advanceTimersByTimeAsync(60_000);
   expect(el("slow-transfer-hint").hidden).toBe(false);
   expect(el("slow-transfer-text").textContent).toContain("Your files are being read at about 30 MB/s.");
-
-  await vi.advanceTimersByTimeAsync(PHASE_MS + 200);
-  expect(el("slow-transfer-hint").hidden).toBe(true);
-
-  await vi.advanceTimersByTimeAsync(PHASE_MS + 200);
-  expect(el("progress-footer-left").textContent).toBe("2 done");
+  // Four files of 50 GB, which are read at the same time and still have to be uploaded after that.
+  expect(el("progress-hash-rate").textContent).toBe("30 MB/s");
+  expect(el("long-upload-note").hidden).toBe(false);
+  expect(el("long-upload-time").textContent).toBe("At least 1 hour left");
 });

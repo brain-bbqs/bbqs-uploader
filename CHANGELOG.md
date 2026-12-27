@@ -1,11 +1,24 @@
 # Changelog
 
-## 1.3.23
+## 1.3.25
 
 #### 🐛 Bug Fix
 
 - Kept the sign-in alive during an upload, so files no longer fail when a batch takes longer than a sign-in lasts ([#128](https://github.com/brain-bbqs/bbqs-uploader/pull/128))
 - Signing out now ends the sign-in on the archive completely, and in every open tab of the page ([#128](https://github.com/brain-bbqs/bbqs-uploader/pull/128))
+- Fixed files being uploaded after a "Cancel", "Reset" or "Change folder" that came right after the click on "Upload" ([#128](https://github.com/brain-bbqs/bbqs-uploader/pull/128))
+
+## 1.3.24
+
+#### 🚀 Enhancement
+
+- Added a note with the time left to uploads that take more than an hour, which asks to keep the tab open and the computer awake, and a message when nothing has been sent for two minutes ([#126](https://github.com/brain-bbqs/bbqs-uploader/pull/126))
+
+## 1.3.23
+
+#### 🚀 Enhancement
+
+- Reworded the USB advice in the tips for faster uploads to start with the connections to use: USB 3.0 or faster (USB-A or USB-C) or Thunderbolt; the hint about a slow drive now names the same ones ([#119](https://github.com/brain-bbqs/bbqs-uploader/pull/119))
 
 ## 1.3.22
 
