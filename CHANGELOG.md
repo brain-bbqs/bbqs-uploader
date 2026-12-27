@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.18
+
+#### 🏠 Internal
+
+- Tried Argos in place of Chromatic for the visual snapshots, now covering Firefox and WebKit too; the app behaves as before ([#125](https://github.com/brain-bbqs/bbqs-uploader/pull/125))
+
 ## 1.3.17
 
 #### 🐛 Bug Fix

@@ -4,6 +4,7 @@ test-results/
 playwright-report/
 coverage/
 storybook-static/
+screenshots/
 
 # Stryker mutation-testing workdir and reports (see configs/stryker.config.json)
 .stryker-tmp/
