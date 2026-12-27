@@ -964,8 +964,8 @@ function refreshSelectionUI(): void {
 
 // The ignore entry box only affects files still waiting to be uploaded, so once a batch has
 // finished consuming every staged file there's nothing left it could exclude; leaving it
-// interactive then just invites a user to type a pattern that visibly does nothing. While a
-// batch is still running it stays usable.
+// interactive then just invites a user to type a pattern that visibly does nothing. It stays
+// usable until a batch ends.
 function updateIgnoreBoxDisabled(): void {
   const files = selection.files();
   const disabled = files.length > 0 && !uploadBatchActive && files.every((f) => f.consumed);
