@@ -1,5 +1,5 @@
 import "./style.css";
-import { bytesPerSecToMBps, friendlyEta, humanSize, runQueue } from "@brain-bbqs/utils";
+import { bytesPerSecToMBps, errorMessage, friendlyEta, humanSize, runQueue } from "@brain-bbqs/utils";
 import {
   bindAccountMenu,
   createHumanSubjectsGate,
@@ -289,6 +289,9 @@ function hasTestFlag(name: string): boolean {
   return params.has("test") && params.has(name);
 }
 const stalledUploadPreview = hasTestFlag("stalled_upload");
+// "?test&mock_upload=N&failed_files" lets the first two mock files that are sent fail, for the message
+// at the end of such a batch.
+let mockFailuresLeft = hasTestFlag("failed_files") ? 2 : 0;
 /** The phase that a preview slows down, and how fast that one runs. */
 const pacedPreview: { side: TransferSide; bytesPerSec: number } | null =
   slowTransferPreview ?? (hasTestFlag("long_upload") ? { side: "network", bytesPerSec: 15 * 1024 * 1024 } : null);
@@ -302,7 +305,7 @@ function mockDurationMs(file: File, side: TransferSide): number {
 }
 
 // Mock counterpart to uploadFile(): animates the "Uploading" phase instead of hitting the real
-// API, always finishing as "Done" unless cancelled — there's no real network to fail against.
+// API, finishing as "Done" unless cancelled or made to fail by "failed_files".
 async function mockUploadFile(
   row: FileRow,
   file: File,
@@ -321,6 +324,10 @@ async function mockUploadFile(
       row.setStatus(`${(fraction * 100).toFixed(0)}%`);
       onUploadProgress?.(bytesDone);
     });
+    if (mockFailuresLeft > 0) {
+      mockFailuresLeft--;
+      throw new Error("This failure is made up.");
+    }
     row.setBadge("Done", "ok");
     row.setStatus("", "ok");
     row.setProgress(1, true);
@@ -334,6 +341,7 @@ async function mockUploadFile(
     }
     onUploadProgress?.(file.size);
     row.setBadge("Error", "err");
+    row.setStatus(errorMessage(e), "err");
     return "error";
   } finally {
     activeUploads.delete(abort);
@@ -571,6 +579,32 @@ function updateProgressSummary(): void {
   renderTransferHint(slow && slowTransferMessage(slow), stalled);
   const time = longUploadNote.update(currentTimeLeft());
   renderLongUploadNote(stalled ? null : time);
+  renderFailedFiles();
+}
+
+// Once nothing runs any more, as a new choice of the folder ends what still does. The archive's
+// listing then leaves out what it already has.
+function renderFailedFiles(): void {
+  const isOver = phaseProgress().network.status === "over";
+  const missing = isOver ? missingFiles() : 0;
+  if (els.failedFilesHint.hidden !== (missing === 0)) els.failedFilesHint.hidden = missing === 0;
+  if (missing === 0) return;
+  const files = missing === 1 ? "1 file was" : `${missing} files were`;
+  const message = `${files} not uploaded. Choose the folder again to send only what is missing.`;
+  if (els.failedFilesText.textContent !== message) els.failedFilesText.textContent = message;
+}
+
+// How many files another try could send. Cancelled ones count as well, but a Cancel alone needs no
+// message; empty files do not, as the archive never takes them.
+function missingFiles(): number {
+  let failed = 0;
+  let cancelled = 0;
+  for (const { sizeBytes, status } of fileStats.values()) {
+    if (sizeBytes === 0) continue;
+    if (status === "error" || status === "blocked") failed++;
+    else if (status === "cancelled") cancelled++;
+  }
+  return failed > 0 ? failed + cancelled : 0;
 }
 
 function isUploadStalled(): boolean {
@@ -1421,7 +1455,21 @@ async function loadRemoteBrowse(): Promise<void> {
 // until it's done, on top of the tree render itself.
 const ADD_FILES_CHUNK_SIZE = 200;
 
-async function addFiles(folder: AcceptedFolder): Promise<void> {
+// Set while the folder picker is open for the files that a batch did not upload.
+let isChoosingAgain = false;
+
+// Starts over with the same folder, without the files that were left out of it before: "only what is
+// missing" does not include those.
+function chooseAgain(folder: AcceptedFolder): void {
+  const isSameFolder = folder.folderName === els.folderSummaryName.textContent;
+  const patterns = isSameFolder ? selection.patterns() : [];
+  const leftOut = selection.files().filter((f) => !f.consumed && !f.checked && f.remote !== "uploaded");
+  resetUploader();
+  setIgnorePatterns(patterns);
+  void addFiles(folder, new Set(isSameFolder ? leftOut.map((f) => f.path) : []));
+}
+
+async function addFiles(folder: AcceptedFolder, leftOutPaths: ReadonlySet<string> = new Set()): Promise<void> {
   // A staged folder replaces the read-only archive browse, if one is showing.
   clearRemoteBrowse();
   const entries = folder.entries;
@@ -1446,6 +1494,7 @@ async function addFiles(folder: AcceptedFolder): Promise<void> {
     row.el.hidden = true;
     rowByFile.set(entry.file, row);
     const selected = selection.add(entry.file, entry.relativePath, path);
+    if (leftOutPaths.has(path)) selection.setChecked(entry.file, false);
     row.checkbox?.addEventListener("change", () => {
       selection.setChecked(entry.file, row.checkbox!.checked);
       applyRowAppearance(selected);
@@ -1636,6 +1685,7 @@ function resetUploader(): void {
   for (const reporter of activeReporters) void reporter.finish();
   activeReporters.clear();
   resetSeq++; // whatever a running batch still does no longer counts
+  isChoosingAgain = false;
   for (const controller of activeHashes) controller.abort();
   for (const controller of activeUploads) controller.abort();
   clearRemoteBrowse();
@@ -1727,7 +1777,8 @@ loadSettings();
 if (callbackTokens) saveSignIn(callbackTokens);
 renderAuthUI();
 initDropzone(els, (folder) => {
-  void addFiles(folder);
+  if (isChoosingAgain) chooseAgain(folder);
+  else void addFiles(folder);
 });
 const mockUploadCount = readTestMockUploadCount();
 if (mockUploadCount !== null) {
@@ -1758,6 +1809,14 @@ els.dandisetId.addEventListener("change", () => {
 els.changeFolderBtn.addEventListener("click", () => {
   resetUploader();
   els.folderInput.click();
+});
+// The list, with the reasons in its rows, stays until a folder is really chosen.
+els.failedFilesBtn.addEventListener("click", () => {
+  isChoosingAgain = true;
+  els.folderInput.click();
+});
+els.folderInput.addEventListener("cancel", () => {
+  isChoosingAgain = false;
 });
 els.loadRemoteBtn.addEventListener("click", () => void loadRemoteBrowse());
 els.remoteRecheckBtn.addEventListener("click", () => {

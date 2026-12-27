@@ -71,6 +71,9 @@ describe("cancelling a mock batch", () => {
     expect(el("cancel-all-btn").hidden).toBe(true);
     expect(el("progress-upload-eta").textContent).toBe("—");
     expect(dispatchBeforeUnload()).toBe(false);
+    // Whoever cancels knows that files are missing.
+    await vi.advanceTimersByTimeAsync(500);
+    expect(el("failed-files-hint").hidden).toBe(true);
   });
 
   it("Cancel all mid-scan cancels a freshly staged batch via its hash jobs", async () => {
