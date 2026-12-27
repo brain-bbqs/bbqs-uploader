@@ -1,4 +1,4 @@
-import { createOAuthClient, type OAuthClient } from "@brain-bbqs/ember-client";
+import { createOAuthClient, type OAuthTokenSet } from "@brain-bbqs/ember-client";
 
 // Registered as a public (PKCE, no client secret) OAuth2 application on the EMBER archive. The
 // redirect URI itself is computed at runtime from wherever the app is actually being served
@@ -12,7 +12,12 @@ export const OAUTH_CLIENT_ID = "KoQNdyPaJULkfRJXa9YSm6PTC29TLzEz8yZH3vNv";
 // deploy.
 export const OAUTH_PKCE_STORAGE_KEY = "bbqs-uploader.oauth-pkce.v1";
 
-export const { startLogin, handleRedirectCallback, ensureFreshToken, revokeToken }: OAuthClient = createOAuthClient({
-  clientId: OAUTH_CLIENT_ID,
-  storageKey: OAUTH_PKCE_STORAGE_KEY,
-});
+const client = createOAuthClient({ clientId: OAUTH_CLIENT_ID, storageKey: OAUTH_PKCE_STORAGE_KEY });
+
+export const { startLogin, handleRedirectCallback, ensureFreshToken } = client;
+
+/** Ends a sign-in on the archive. Sends the refresh token where there is one, which ends the access
+ *  token as well; the other way round, the refresh token could still get new ones. */
+export function revokeToken(tokens: OAuthTokenSet): Promise<void> {
+  return client.revokeToken({ ...tokens, accessToken: tokens.refreshToken ?? tokens.accessToken });
+}

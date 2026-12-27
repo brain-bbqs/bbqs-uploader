@@ -1,12 +1,20 @@
 # Changelog
 
-## 1.3.25
+## 1.3.26
 
 #### 🐛 Bug Fix
 
 - Fixed "Cancel" leaving out files that were scanned and waiting their turn, which were uploaded anyway, and going away once the first of two overlapping uploads ended ([#127](https://github.com/brain-bbqs/bbqs-uploader/pull/127))
 - Fixed "Cancel" still adding a file to the dataset when it was clicked just after the file's last part was sent, or while the archive looked up content it already had ([#127](https://github.com/brain-bbqs/bbqs-uploader/pull/127))
 - Stopped a file that failed from sending the rest of its parts in the background, where neither "Cancel" nor "Reset" could stop them ([#127](https://github.com/brain-bbqs/bbqs-uploader/pull/127))
+
+## 1.3.25
+
+#### 🐛 Bug Fix
+
+- Kept the sign-in alive during an upload, so files no longer fail when a batch takes longer than a sign-in lasts ([#128](https://github.com/brain-bbqs/bbqs-uploader/pull/128))
+- Signing out now ends the sign-in on the archive completely, and in every open tab of the page ([#128](https://github.com/brain-bbqs/bbqs-uploader/pull/128))
+- Fixed files being uploaded after a "Cancel", "Reset" or "Change folder" that came right after the click on "Upload" ([#128](https://github.com/brain-bbqs/bbqs-uploader/pull/128))
 
 ## 1.3.24
 
