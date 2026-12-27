@@ -1,10 +1,16 @@
 # Changelog
 
-## 1.3.24
+## 1.3.25
 
 #### 🐛 Bug Fix
 
 - A file that was changed, moved or deleted after it was chosen, or whose drive was disconnected, now says so instead of reporting a network problem ([#129](https://github.com/brain-bbqs/bbqs-uploader/pull/129))
+
+## 1.3.24
+
+#### 🚀 Enhancement
+
+- Added a note with the time left to uploads that take more than an hour, which asks to keep the tab open and the computer awake, and a message when nothing has been sent for two minutes ([#126](https://github.com/brain-bbqs/bbqs-uploader/pull/126))
 
 ## 1.3.23
 
