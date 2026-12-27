@@ -96,8 +96,8 @@ beforeAll(async () => {
       });
       controller.signal.addEventListener("abort", () => {
         activeUploads.delete(controller);
-        // One of them takes a moment to stop, so that another upload starts while it still counts.
-        if (file.name === "second.bin") setTimeout(() => resolve("cancelled"), 100);
+        // Some take long to stop, as they wait for the archive to answer, and count until then.
+        if (file.name.startsWith("lingering")) setTimeout(() => resolve("cancelled"), 90_000);
         else resolve("cancelled");
       });
     });
@@ -157,10 +157,11 @@ describe("the slow-transfer hint", () => {
     await flushMicrotasks();
     expect(el("progress-footer-left").textContent).toBe("1 cancelled");
     expect(hint().hidden).toBe(true);
+    el("reset-all-btn").click();
   });
 
-  it("goes away on Cancel even when a file that was waiting its turn goes on to upload", async () => {
-    await startBatch("first.bin", "second.bin", "third.bin");
+  it("goes away on Cancel even when an upload is slow to stop, and no waiting file takes its turn", async () => {
+    await startBatch("first.bin", "lingering.bin", "waiting.bin");
     await finishScans();
     await runAt(4 * 1024 * 1024, [0, 65], uploaded);
     expect(hint().hidden).toBe(false);
@@ -168,9 +169,8 @@ describe("the slow-transfer hint", () => {
     vi.mocked(uploadFile).mockClear();
     el("cancel-all-btn").click();
     await flushMicrotasks();
-    expect(uploadFile).toHaveBeenCalledTimes(1);
-    expect(hint().hidden).toBe(true);
-    await runAt(4 * 1024 * 1024, [0, 30], uploaded);
+    expect(uploadFile).not.toHaveBeenCalled();
+    expect(el("progress-footer-left").textContent).toBe("2 cancelled");
     expect(hint().hidden).toBe(true);
     el("reset-all-btn").click();
   });
@@ -207,6 +207,25 @@ describe("the slow-transfer hint", () => {
     expect(el("progress-footer-left").textContent).toBe("3 done");
     expect(hint().hidden).toBe(true);
     el("reset-all-btn").click();
+  });
+
+  it("stays between two files of an upload when another one has ended before", async () => {
+    await startBatch("ends-first.bin");
+    await finishScans();
+    const [endsFirst] = uploads;
+    await startBatch("one.bin", "two.bin", "three.bin");
+    await finishScans();
+    endsFirst.finish("done");
+    await runAt(4 * 1024 * 1024, [0, 65], uploaded);
+    expect(hint().hidden).toBe(false);
+
+    for (const upload of uploads) upload.finish("done");
+    await flushMicrotasks();
+    expect(uploads).toHaveLength(3);
+    expect(el("progress-footer-left").textContent).toBe("3 done");
+    expect(hint().hidden).toBe(false);
+    el("reset-all-btn").click();
+    await flushMicrotasks();
   });
 
   it("does not take the credit for a file that failed for speed", async () => {
@@ -258,32 +277,30 @@ describe("the slow-transfer hint", () => {
     await flushMicrotasks();
   });
 
-  it("leaves out a cancelled or failed scan before the upload queue gets to it", async () => {
+  it("leaves out a failed scan, and what a Cancel ended, before the upload queue gets to it", async () => {
     await startBatchOf({
-      "first.bin": FILE_SIZE,
-      "second.bin": FILE_SIZE,
-      "short-1.bin": 5_000_000_000,
-      "short-2.bin": 5_000_000_000,
+      "lingering-1.bin": 1_000_000_000,
+      "lingering-2.bin": 1_000_000_000,
+      "waiting.bin": FILE_SIZE,
       "unreadable.bin": FILE_SIZE,
       "still-scanning.bin": FILE_SIZE,
     });
-    for (const scan of scans.slice(0, 4)) scan.resolve("etag");
-    scans[4].reject(new Error("The file could not be read."));
+    for (const scan of scans.slice(0, 3)) scan.resolve("etag");
+    scans[3].reject(new Error("The file could not be read."));
     await flushMicrotasks();
-    await runAt(4 * 1024 * 1024, [0, 5], uploaded);
     el("cancel-all-btn").click();
-    await vi.advanceTimersByTimeAsync(500);
 
-    // The two short files take both turns now, and are less than an hour of work together.
-    expect(uploads).toHaveLength(4);
-    expect(el("progress-footer-left").textContent).toBe("2 cancelled");
+    // Less than an hour of work, while the two uploads that are slow to stop take both turns.
+    await startBatchOf({ "short.bin": 5_000_000_000 });
+    await finishScans();
+    expect(el("progress-footer-left").textContent).toBe("1 cancelled");
     await runAt(4 * 1024 * 1024, [0, 65], uploaded);
     expect(hint().hidden).toBe(true);
 
     // Once the queue has been through all of them, nothing is left, so a long file counts in full.
-    for (const upload of uploads.slice(2)) upload.finish("done");
-    await flushMicrotasks();
-    expect(el("progress-footer-left").textContent).toBe("2 done, 1 error, 3 cancelled");
+    uploads[0].finish("done");
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(el("progress-footer-left").textContent).toBe("1 done, 1 error, 4 cancelled");
     await startBatch("long.bin");
     await finishScans();
     await runAt(4 * 1024 * 1024, [0, 65], uploaded);

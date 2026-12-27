@@ -85,6 +85,21 @@ describe("uploadBlob", () => {
     expect(uploadPartMock).not.toHaveBeenCalled();
   });
 
+  it("counts nothing as sent when it is cancelled before the existing blob is found", async () => {
+    const abort = new AbortController();
+    apiFetchMock.mockImplementation((_cfg, path) => {
+      if (path === "/uploads/initialize/") return Promise.reject(new ApiError("conflict", 409));
+      abort.abort();
+      return Promise.resolve({ blob_id: "existing-blob" });
+    });
+    const progress: number[] = [];
+
+    const result = uploadBlob(cfg, file, etag, parts, (f) => progress.push(f), abort.signal);
+
+    await expect(result).rejects.toHaveProperty("name", "AbortError");
+    expect(progress).toEqual([]);
+  });
+
   it("propagates a non-409 initialize failure untouched", async () => {
     apiFetchMock.mockRejectedValue(new ApiError("nope", 403));
     await expect(uploadBlob(cfg, file, etag, parts, () => {})).rejects.toThrow("nope");

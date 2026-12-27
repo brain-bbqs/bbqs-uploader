@@ -244,6 +244,24 @@ it("does not count what a failed file never sent as work that is left", async ()
   await reset();
 });
 
+it("does not count files that a Cancel ended before their turn as work that is left", async () => {
+  // Two are uploaded at a time, so the large one is still waiting.
+  await startUploading(90 * MB, 90 * MB, FILE_SIZE);
+  for (const scan of scans) scan.resolve("etag");
+  await flushMicrotasks();
+  el("cancel-all-btn").click();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(el("progress-footer-left").textContent).toBe("3 cancelled");
+
+  await startUploading(...Array<number>(100).fill(90 * MB));
+  for (const scan of scans) scan.resolve("etag");
+  await flushMicrotasks();
+  await runAt(MB, 65, 0, uploaded);
+  // With the large file counted in, this would wait for the speed of a large file.
+  expect(note()).toBe(`About 2 hours left. ${KEEP_AWAKE}`);
+  await reset();
+});
+
 it("replaces the slow hint while a slow upload is stalled, and brings it back after", async () => {
   await startUploading(FILE_SIZE);
   await finishScan();

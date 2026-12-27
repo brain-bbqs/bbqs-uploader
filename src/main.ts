@@ -81,6 +81,9 @@ const hashPool = createHashPool(FILE_CONCURRENCY, checksumCache);
 const els = getElements();
 const activeUploads = new Set<AbortController>();
 const activeHashes = new Set<AbortController>();
+// Files that are scanned and wait for their turn to be sent, with their rows. "Cancel" has to end
+// these too, and they are in neither set above.
+const waitingUploads = new Map<File, FileRow>();
 // Which of the added files are included for upload (checkboxes, ignore patterns, and the diff
 // against what's already on the archive). "Upload" consumes the currently selected files as a
 // batch; anything left deselected can still be selected and uploaded in a later batch.
@@ -92,9 +95,8 @@ const dirEls = new Map<string, DirRowEls>();
 // totalFiles below, which only counts files handed to an upload batch and feeds the progress
 // summary now that hashing starts at "Upload" rather than on drop.
 let addedFiles = 0;
-let uploadBatchActive = false;
 // The files past their own hash job (i.e. actually transferring bytes right now), as opposed
-// to `uploadBatchActive`, which is true for the whole batch from the moment "Upload" is clicked.
+// to `uploadBatchActive()`, which is true for the whole batch from the moment "Upload" is clicked.
 // A batch can have plenty of large files still mid-scan while only a couple of small ones have
 // started transferring; using the batch-wide flag as the rate tracker's "is anything active"
 // signal would treat that lull as real (near-zero) throughput and decay the ETA toward
@@ -109,10 +111,16 @@ let resetSeq = 0;
 // be combined with a real upload.
 let mockMode = false;
 
+// True while any upload batch is running; several can overlap, see `activeReporters`. A batch that
+// only has its last report left to send is over.
+function uploadBatchActive(): boolean {
+  return activeReporters.size > 0;
+}
+
 // "Cancel all" is offered whenever there's background work to stop: an upload batch in progress,
 // or files still hashing.
 function updateCancelAllVisibility(): void {
-  els.cancelAllBtn.hidden = !uploadBatchActive && activeHashes.size === 0;
+  els.cancelAllBtn.hidden = !uploadBatchActive() && activeHashes.size === 0;
 }
 
 // Hashing starts when "Upload" is clicked, for the selected files only — scanning a large folder
@@ -149,6 +157,7 @@ function registerHashJob(
     .then(() => {
       // Skip bookkeeping for a file resetUploader() already forgot about (Reset clicked mid-scan).
       if (!hashJobs.has(file)) return;
+      waitingUploads.set(file, row);
       hashedFiles++;
       reportHashBytes(file, file.size, false);
       row.hideBadge();
@@ -619,7 +628,7 @@ function phaseProgress(): Record<TransferSide, PhaseProgress> {
     network: {
       // Every scan of a batch starts with it, but a file is only sent once its own scan is done, and
       // with one upload at a time nothing is being sent between two files.
-      status: uploading ? "running" : scanning || uploadBatchActive ? "waiting" : "over",
+      status: uploading ? "running" : scanning || uploadBatchActive() ? "waiting" : "over",
       bytesLeft: totalBytes - uploadDoneBytes - uploadBytesGivenUp,
     },
   };
@@ -1139,10 +1148,10 @@ function refreshSelectionUI(): void {
 // The ignore entry box only affects files still waiting to be uploaded, so once a batch has
 // finished consuming every staged file there's nothing left it could exclude; leaving it
 // interactive then just invites a user to type a pattern that visibly does nothing. It stays
-// usable until a batch ends.
+// usable until the last running batch ends.
 function updateIgnoreBoxDisabled(): void {
   const files = selection.files();
-  const disabled = files.length > 0 && !uploadBatchActive && files.every((f) => f.consumed);
+  const disabled = files.length > 0 && !uploadBatchActive() && files.every((f) => f.consumed);
   els.ignorePatternInput.disabled = disabled;
   els.ignorePatternAddBtn.disabled = disabled;
 }
@@ -1541,11 +1550,6 @@ async function startUpload(): Promise<void> {
     startHashing(f.file, row, f.relativePath);
     batch.push({ file: f.file, row, path: f.path });
   }
-  els.progressSummary.hidden = false;
-  uploadBatchActive = true;
-  refreshSelectionUI();
-  updateCancelAllVisibility();
-  updateProgressSummary();
   // A batch can outlast the access token, so each of its requests asks for the one to use.
   const cfg: SessionConfig = { ...currentConfig(), currentToken };
   const seq = resetSeq;
@@ -1555,6 +1559,10 @@ async function startUpload(): Promise<void> {
     send: (report) => sendTransferReport(cfg, report, batchStartedAt),
   });
   activeReporters.add(reporter);
+  els.progressSummary.hidden = false;
+  refreshSelectionUI();
+  updateCancelAllVisibility();
+  updateProgressSummary();
 
   await runQueue(batch, FILE_CONCURRENCY, async ({ file, row, path }) => {
     // A Reset clicked mid-batch drops every file's hash job out from under this still-running
@@ -1569,10 +1577,12 @@ async function startUpload(): Promise<void> {
       () => false,
     );
     if (seq !== resetSeq) return;
-    // Given up when its scan ended; from here on the outcome below accounts for its bytes.
     if (!scanned) {
+      // Given up when its scan ended; from here on the outcome below accounts for its bytes.
       uploadBytesGivenUp -= file.size;
       addPendingBytes(file, file.size);
+    } else if (!waitingUploads.delete(file)) {
+      return; // a Cancel ended it while it waited for this turn
     }
     uploadingFiles.add(file);
     const uploadStart = startPhase();
@@ -1609,12 +1619,11 @@ async function startUpload(): Promise<void> {
   });
   if (seq !== resetSeq) return;
 
-  uploadBatchActive = false;
+  activeReporters.delete(reporter);
   updateCancelAllVisibility();
   updateUploadBar();
   updateIgnoreBoxDisabled();
 
-  activeReporters.delete(reporter);
   await reporter.finish();
 }
 
@@ -1631,6 +1640,7 @@ function resetUploader(): void {
   for (const controller of activeUploads) controller.abort();
   clearRemoteBrowse();
   hashJobs.clear();
+  waitingUploads.clear();
   lastHashBytes.clear();
   lastUploadBytes.clear();
   fileStats.clear();
@@ -1676,7 +1686,6 @@ function resetUploader(): void {
   stallWatch.reset();
   longUploadNote.update(null);
 
-  uploadBatchActive = false;
   uploadingFiles.clear();
   els.destRoot.hidden = true;
   els.progressSummary.hidden = true;
@@ -1833,6 +1842,15 @@ els.uploadAllBtn.addEventListener("click", () => void startUpload());
 els.cancelAllBtn.addEventListener("click", () => {
   for (const controller of activeHashes) controller.abort();
   for (const controller of activeUploads) controller.abort();
+  // These have nothing to abort, so they end here, and the upload queue skips them later.
+  for (const [file, row] of waitingUploads) {
+    row.setBadge("Cancelled", "warn");
+    counts.cancelled++;
+    uploadBytesGivenUp += file.size;
+    addPendingBytes(file, -file.size);
+    fileStats.get(file)!.status = "cancelled";
+  }
+  waitingUploads.clear();
   slowTransfer.reset();
   stallWatch.reset();
   longUploadNote.update(null);
