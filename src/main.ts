@@ -64,6 +64,7 @@ import { settingsStore, STORAGE_KEY, THEME_KEY } from "./lib/settings";
 import { startLogin, handleRedirectCallback, revokeToken } from "./lib/oauth";
 import { generateMockDroppedFiles, mockPhaseDurationMs, simulateProgress } from "./lib/mockUpload";
 import type { FileRow } from "./ui/fileRow";
+import type { DroppedFile } from "./lib/fileTree";
 import changelog from "../CHANGELOG.md?raw";
 import emberLogoUrl from "./assets/ember-logo.png";
 
@@ -92,7 +93,7 @@ const selection = createSelectionModel();
 const rowByFile = new Map<File, FileRow>();
 // Each rendered folder row's checkbox + size label, for tri-state/rollup refreshes.
 const dirEls = new Map<string, DirRowEls>();
-// Files added to the tree this session (drives the reveal slider's range); distinct from
+// Files in the tree right now (drives the reveal slider's range); distinct from
 // totalFiles below, which only counts files handed to an upload batch and feeds the progress
 // summary now that hashing starts at "Upload" rather than on drop.
 let addedFiles = 0;
@@ -104,7 +105,8 @@ let addedFiles = 0;
 // nonsense instead of freezing it the way a genuine stall does (see `stopped` in renderPhaseBar).
 const uploadingFiles = new Set<File>();
 // Bumped by every Reset. Files a running batch had in flight still settle after one, when everything
-// above and below may already belong to the next batch, so a batch checks this before it acts.
+// above and below may already belong to the next batch, so a batch checks this before it acts. So does
+// a folder that is still being drawn (see addFiles).
 let resetSeq = 0;
 // Set once at startup by "?test&mock_upload=N" (see readTestMockUploadCount()); while true, every
 // file — mock or genuinely dropped — is scanned/uploaded by the simulated timers below instead of
@@ -849,36 +851,41 @@ function isSignedIn(): boolean {
 }
 
 // True while the file list shows the read-only "Load from EMBER" browse of existing archive
-// contents rather than a staged local folder. Staging a folder (or Reset) leaves browse mode.
+// contents rather than a staged local folder. Picking a folder (or Reset) leaves browse mode.
 let remoteBrowseActive = false;
+
+// True from the moment a folder is picked. It is staged, with its files in the selection, only once
+// all of its rows are drawn, which takes seconds for a large one (see addFiles).
+function folderPicked(): boolean {
+  return !els.folderSummary.hidden;
+}
 
 // The folder card (dropzone / picked-folder summary) is only worth showing while signed in with
 // the selected dataset's human-subjects warning (if any) confirmed; the one exception is a
-// staged folder, which survives a mid-session sign-out or a switch to an unconfirmed dataset.
+// picked folder, which survives a mid-session sign-out or a switch to an unconfirmed dataset.
 // The files card (tree, selection, progress) only appears once it has content to show: a staged
 // folder or the read-only archive browse.
 function updateCardsVisibility(): void {
   const staged = selection.files().length > 0;
-  els.folderCard.hidden = (!isSignedIn() || humanSubjectsUnconfirmed()) && !staged;
+  els.folderCard.hidden = (!isSignedIn() || humanSubjectsUnconfirmed()) && !folderPicked();
   els.filesCard.hidden = !staged && !remoteBrowseActive;
   updateLoadRemoteBtn();
 }
 
-// The dropzone is only useful before a folder has been staged; after that its card spot belongs
+// The dropzone is only useful before a folder has been picked; after that its card spot belongs
 // to the picked-folder summary row. It's also withheld while the selected dataset's
 // human-subjects warning awaits its "I confirm", so nothing can even be staged before the
 // warning is acknowledged.
 function updateDropzoneVisibility(): void {
-  els.dropzone.hidden = !isSignedIn() || selection.files().length > 0 || humanSubjectsUnconfirmed();
+  els.dropzone.hidden = !isSignedIn() || folderPicked() || humanSubjectsUnconfirmed();
 }
 
-// "Load from EMBER" browses existing archive contents before a folder is picked; once one is
-// staged the diff view already tells that story, so the button retires.
+// "Load from EMBER" browses existing archive contents before a folder is picked; after that the
+// folder's own diff tells that story, so the button retires.
 function updateLoadRemoteBtn(): void {
-  const staged = selection.files().length > 0;
   const canReal = isSignedIn() && !!currentConfig().dandisetId;
   const canTest = readTestRemoteListingCount() !== null && !!els.dandisetId.value;
-  els.loadRemoteBtn.hidden = staged || (!canReal && !canTest);
+  els.loadRemoteBtn.hidden = folderPicked() || (!canReal && !canTest);
 }
 
 // Also retires the pre-paint script's stand-in attribute (see configs/vite.config.ts): once the
@@ -1400,7 +1407,7 @@ async function refreshRemoteListing(): Promise<void> {
 // ---- "Load from EMBER" browse ------------------------------------------------------------
 // A read-only rendering of what the dataset already holds under sourcedata/raw/, shown in the
 // files card before any folder is picked, to inform/remind which base folder to select. Rows
-// carry no checkboxes and nothing is uploadable; staging a folder (or Reset) replaces it.
+// carry no checkboxes and nothing is uploadable; picking a folder (or Reset) replaces it.
 
 function clearRemoteBrowse(): void {
   if (!remoteBrowseActive) return;
@@ -1416,7 +1423,9 @@ function clearRemoteBrowse(): void {
 }
 
 async function renderRemoteBrowse(listing: Map<string, number>): Promise<void> {
+  const seq = remoteCheckSeq;
   clearRemoteBrowse();
+  renderRemoteBanner({ kind: "checking" });
   remoteBrowseActive = true;
   els.fileList.classList.add("browse");
   els.destRoot.classList.add("browse");
@@ -1433,30 +1442,16 @@ async function renderRemoteBrowse(listing: Map<string, number>): Promise<void> {
     Object.defineProperty(file, "size", { value: size, configurable: true });
     return { file, relativePath: segments.join("/") };
   }).filter((e) => !isHiddenBrowseDir(e.relativePath));
-  addedFiles = entries.length;
-  updateExpandDepthRange();
-  els.expandDepthInput.value = String(Math.min(DEFAULT_REVEAL_COUNT, addedFiles));
-  updateExpandBubble();
-  const rendered = await renderFileTree(els.fileList, entries);
-  for (const [dirPath, dir] of rendered.dirs) dirEls.set(dirPath, dir);
-  for (let i = 0; i < entries.length; i++) {
-    const entry = entries[i];
-    const container = rendered.targets.get(entry.file) ?? els.fileList;
-    const { row } = queueFileRow(container, entry.file, entry.relativePath, false);
-    row.el.hidden = true;
-    if ((i + 1) % ADD_FILES_CHUNK_SIZE === 0) await yieldToMain();
-  }
-  setRevealCount(els.fileList, Number(els.expandDepthInput.value));
+  if (!(await drawFiles(entries, false, () => seq === remoteCheckSeq))) return;
   let bytes = 0;
   for (const entry of entries) bytes += entry.file.size;
   renderRemoteBanner({ kind: "browse", files: entries.length, bytes });
-  els.destRoot.hidden = false;
   updateCardsVisibility();
   updateUploadBar();
 }
 
 async function loadRemoteBrowse(): Promise<void> {
-  if (selection.files().length > 0) return; // a staged folder's diff already tells this story
+  if (folderPicked()) return; // the folder's diff already tells this story
   const seq = ++remoteCheckSeq;
   const testCount = readTestRemoteListingCount();
   if (testCount !== null) {
@@ -1488,10 +1483,49 @@ async function loadRemoteBrowse(): Promise<void> {
   }
 }
 
-// How many files to queue (create a row + register selection state) per animation frame. Doing
+// How many files to queue (create a row for) per animation frame. Doing
 // this for an entire large folder in one synchronous loop would block the browser from painting
 // until it's done, on top of the tree render itself.
 const ADD_FILES_CHUNK_SIZE = 200;
+
+interface DrawnFile extends DroppedFile {
+  row: FileRow;
+  path: string;
+}
+
+// Lists the files of a folder, or of the archive, with their rows. They are drawn off the page and put
+// on it in one step: something else can take their place in one of the pauses, as `isCurrent` tells, and
+// must not find a part of them there. Resolves to null then.
+async function drawFiles(
+  entries: DroppedFile[],
+  withCheckbox: boolean,
+  isCurrent: () => boolean,
+): Promise<DrawnFile[] | null> {
+  addedFiles = entries.length;
+  updateExpandDepthRange();
+  els.expandDepthInput.value = String(Math.min(DEFAULT_REVEAL_COUNT, addedFiles));
+  updateExpandBubble();
+
+  const tree = document.createElement("ul");
+  const onDirCheckbox = (dirPath: string, checked: boolean): void => {
+    for (const f of selection.setSubtreeChecked(dirPath, checked)) applyRowAppearance(f);
+    refreshSelectionUI();
+  };
+  const rendered = await renderFileTree(tree, entries, onDirCheckbox, isCurrent);
+  const drawn: DrawnFile[] = [];
+  for (const { file, relativePath } of entries) {
+    const { row, path } = queueFileRow(rendered.targets.get(file) ?? tree, file, relativePath, withCheckbox);
+    drawn.push({ file, relativePath, row, path });
+    if (drawn.length % ADD_FILES_CHUNK_SIZE === 0) await yieldToMain();
+    if (!isCurrent()) return null;
+  }
+
+  for (const [dirPath, dir] of rendered.dirs) dirEls.set(dirPath, dir);
+  while (tree.firstChild) els.fileList.append(tree.firstChild);
+  setRevealCount(els.fileList, Number(els.expandDepthInput.value));
+  els.destRoot.hidden = false;
+  return drawn;
+}
 
 // Set while the folder picker is open for the files that a batch did not upload.
 let isChoosingAgain = false;
@@ -1507,49 +1541,38 @@ function chooseAgain(folder: AcceptedFolder): void {
   void addFiles(folder, new Set(isSameFolder ? leftOut.map((f) => f.path) : []));
 }
 
-async function addFiles(folder: AcceptedFolder, leftOutPaths: ReadonlySet<string> = new Set()): Promise<void> {
-  // A staged folder replaces the read-only archive browse, if one is showing.
-  clearRemoteBrowse();
-  const entries = folder.entries;
-  const isFirstBatch = addedFiles === 0;
-  addedFiles += entries.length;
-  updateExpandDepthRange();
-  if (isFirstBatch) {
-    els.expandDepthInput.value = String(Math.min(DEFAULT_REVEAL_COUNT, addedFiles));
-    updateExpandBubble();
-  }
+async function addFiles(
+  { folderName, entries }: AcceptedFolder,
+  leftOutPaths: ReadonlySet<string> = new Set(),
+): Promise<void> {
+  // The page holds one folder at a time, the last one picked. It replaces a folder before it, staged or
+  // still being drawn, as well as the read-only archive browse.
+  if (folderPicked() || remoteBrowseActive) resetUploader();
+  const seq = resetSeq;
 
-  const rendered = await renderFileTree(els.fileList, entries, (dirPath, checked) => {
-    for (const f of selection.setSubtreeChecked(dirPath, checked)) applyRowAppearance(f);
-    refreshSelectionUI();
-  });
-  for (const [dirPath, dir] of rendered.dirs) dirEls.set(dirPath, dir);
-  for (let i = 0; i < entries.length; i++) {
-    const entry = entries[i];
-    const container = rendered.targets.get(entry.file) ?? els.fileList;
-    const { row, path } = queueFileRow(container, entry.file, entry.relativePath, true);
-    // Rows start hidden; the reveal pass below decides which ones the slider's budget covers.
-    row.el.hidden = true;
-    rowByFile.set(entry.file, row);
-    const selected = selection.add(entry.file, entry.relativePath, path, !leftOutPaths.has(path));
+  // Takes the dropzone's place before the rows are drawn, which takes seconds for a large folder: with
+  // the dropzone still there, it would look as if nothing had happened, and invite another drop.
+  const folderBytes = entries.reduce((sum, { file }) => sum + file.size, 0);
+  els.folderSummaryName.textContent = folderName || "Selected folder";
+  els.folderSummaryStats.textContent = `${entries.length} file${entries.length === 1 ? "" : "s"}, ${humanSize(folderBytes)}`;
+  els.folderSummary.hidden = false;
+  updateDropzoneVisibility();
+  updateCardsVisibility();
+
+  const drawn = await drawFiles(entries, true, () => seq === resetSeq);
+  if (!drawn) return;
+  for (const { file, relativePath, row, path } of drawn) {
+    rowByFile.set(file, row);
+    const selected = selection.add(file, relativePath, path, !leftOutPaths.has(path));
+    // A new row looks as if its file was included, which these are not.
+    if (selected.ignoredBy !== null || !selected.checked) applyRowAppearance(selected);
     row.checkbox?.addEventListener("change", () => {
-      selection.setChecked(entry.file, row.checkbox!.checked);
+      selection.setChecked(file, row.checkbox!.checked);
       applyRowAppearance(selected);
       refreshSelectionUI();
     });
-    applyRowAppearance(selected);
-    if ((i + 1) % ADD_FILES_CHUNK_SIZE === 0) await yieldToMain();
   }
-  setRevealCount(els.fileList, Number(els.expandDepthInput.value));
-
-  const totalStagedBytes = selection.summary().totalBytes;
-  els.folderSummaryName.textContent = folder.folderName || "Selected folder";
-  els.folderSummaryStats.textContent = `${addedFiles} file${addedFiles === 1 ? "" : "s"}, ${humanSize(totalStagedBytes)}`;
-  els.folderSummary.hidden = els.fileList.children.length === 0;
-  els.destRoot.hidden = els.fileList.children.length === 0;
-  els.selectionBar.hidden = els.fileList.children.length === 0;
-  renderIgnoreChips();
-  updateDropzoneVisibility();
+  els.selectionBar.hidden = false;
   updateCardsVisibility();
   refreshSelectionUI();
   void refreshRemoteListing();

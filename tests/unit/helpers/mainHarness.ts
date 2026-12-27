@@ -3,15 +3,24 @@
 // once per file; boot with the URL the scenario needs before that first import. The import stays
 // here, in the app's own code, so Vitest transforms it and a test file's `vi.mock` calls apply.
 import { vi } from "vitest";
-import { createMainHarness, fakeFile, pickFiles } from "@brain-bbqs/test-utils/vitest";
+import { createMainHarness, el, fakeFile, pickFiles } from "@brain-bbqs/test-utils/vitest";
 
 export const { bootMain } = createMainHarness({ importMain: () => import("../../../src/main") });
-export { el } from "@brain-bbqs/test-utils/vitest";
+export { el };
 
 export const fakeFolderFile = (name: string, relativePath: string, size?: number): File =>
   fakeFile(name, { relativePath, size });
 
 export const pickFolder = (files: File[]): void => pickFiles("folder-input", files);
+
+/** Leaves just these files of the staged folder selected, so that it can be uploaded in several batches. */
+export function selectOnly(...names: string[]): void {
+  el("select-none-btn").click();
+  for (const row of document.querySelectorAll("#file-list .file-item")) {
+    if (!names.includes(row.querySelector(".file-name")!.textContent)) continue;
+    row.querySelector<HTMLInputElement>(".select-check")!.click();
+  }
+}
 
 /** Puts the timers, the animation frames and performance.now() on a clock that the test moves along. */
 export function useFakeClock(): void {

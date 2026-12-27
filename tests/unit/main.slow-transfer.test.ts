@@ -5,7 +5,15 @@
 // exactly a transfer counts as slow is covered by slow-transfer.test.ts.
 import "fake-indexeddb/auto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { bootMain, el, fakeFolderFile, flushMicrotasks, pickFolder, useFakeClock } from "./helpers/mainHarness";
+import {
+  bootMain,
+  el,
+  fakeFolderFile,
+  flushMicrotasks,
+  pickFolder,
+  selectOnly,
+  useFakeClock,
+} from "./helpers/mainHarness";
 import { createHashPool } from "../../src/lib/etag-worker";
 import { uploadFile, type UploadOutcome } from "../../src/ui/processFile";
 
@@ -42,17 +50,24 @@ async function runAt(
   }
 }
 
-async function startBatch(...names: string[]): Promise<void> {
-  await startBatchOf(Object.fromEntries(names.map((name) => [name, FILE_SIZE])));
+/** Stages a folder with these files, of FILE_SIZE unless `sizes` has another one. */
+async function stage(names: string[], sizes: Record<string, number> = {}): Promise<void> {
+  pickFolder(names.map((name) => fakeFolderFile(name, `base/${name}`, sizes[name] ?? FILE_SIZE)));
+  await flushMicrotasks();
 }
 
-async function startBatchOf(sizes: Record<string, number>): Promise<void> {
+/** Uploads just these files of the staged folder. */
+async function uploadOnly(...names: string[]): Promise<void> {
   scans = [];
   uploads = [];
-  pickFolder(Object.entries(sizes).map(([name, size]) => fakeFolderFile(name, `base/${name}`, size)));
-  await flushMicrotasks();
+  selectOnly(...names);
   el("upload-all-btn").click();
   await flushMicrotasks();
+}
+
+async function startBatch(...names: string[]): Promise<void> {
+  await stage(names);
+  await uploadOnly(...names);
 }
 
 async function finishScans(): Promise<void> {
@@ -210,10 +225,11 @@ describe("the slow-transfer hint", () => {
   });
 
   it("stays between two files of an upload when another one has ended before", async () => {
-    await startBatch("ends-first.bin");
+    await stage(["ends-first.bin", "one.bin", "two.bin", "three.bin"]);
+    await uploadOnly("ends-first.bin");
     await finishScans();
     const [endsFirst] = uploads;
-    await startBatch("one.bin", "two.bin", "three.bin");
+    await uploadOnly("one.bin", "two.bin", "three.bin");
     await finishScans();
     endsFirst.finish("done");
     await runAt(4 * 1024 * 1024, [0, 65], uploaded);
@@ -249,7 +265,10 @@ describe("the slow-transfer hint", () => {
   });
 
   it("counts only the work that is still to be done, not what a Cancel or a failed scan left behind", async () => {
-    await startBatch("cancelled-upload.bin", "cancelled-scan.bin");
+    await stage(["cancelled-upload.bin", "cancelled-scan.bin", "short.bin", "unreadable.bin", "long.bin"], {
+      "short.bin": 10_000_000_000,
+    });
+    await uploadOnly("cancelled-upload.bin", "cancelled-scan.bin");
     scans[0].resolve("etag");
     await flushMicrotasks();
     await runAt(4 * 1024 * 1024, [0, 5], uploaded);
@@ -258,7 +277,7 @@ describe("the slow-transfer hint", () => {
     expect(el("progress-footer-left").textContent).toBe("2 cancelled");
 
     // Less than an hour of work in each phase, with a file whose scan fails in between.
-    await startBatchOf({ "short.bin": 10_000_000_000, "unreadable.bin": FILE_SIZE });
+    await uploadOnly("short.bin", "unreadable.bin");
     scans[1].reject(new Error("The file could not be read."));
     await runAt(4 * 1024 * 1024, [0, 65], (bytesDone) => scans[0].onProgress(bytesDone / 10_000_000_000, true));
     expect(el("progress-footer-left").textContent).toBe("1 error, 2 cancelled");
@@ -270,7 +289,7 @@ describe("the slow-transfer hint", () => {
     expect(hint().hidden).toBe(true);
 
     // The same speed, with another file to send after this one.
-    await startBatch("long.bin");
+    await uploadOnly("long.bin");
     await runAt(4 * 1024 * 1024, [65, 70], onProgress);
     expect(hint().hidden).toBe(false);
     el("reset-all-btn").click();
@@ -278,20 +297,20 @@ describe("the slow-transfer hint", () => {
   });
 
   it("leaves out a failed scan, and what a Cancel ended, before the upload queue gets to it", async () => {
-    await startBatchOf({
+    const files = ["lingering-1.bin", "lingering-2.bin", "waiting.bin", "unreadable.bin", "still-scanning.bin"];
+    await stage([...files, "short.bin", "long.bin"], {
       "lingering-1.bin": 1_000_000_000,
       "lingering-2.bin": 1_000_000_000,
-      "waiting.bin": FILE_SIZE,
-      "unreadable.bin": FILE_SIZE,
-      "still-scanning.bin": FILE_SIZE,
+      "short.bin": 5_000_000_000,
     });
+    await uploadOnly(...files);
     for (const scan of scans.slice(0, 3)) scan.resolve("etag");
     scans[3].reject(new Error("The file could not be read."));
     await flushMicrotasks();
     el("cancel-all-btn").click();
 
     // Less than an hour of work, while the two uploads that are slow to stop take both turns.
-    await startBatchOf({ "short.bin": 5_000_000_000 });
+    await uploadOnly("short.bin");
     await finishScans();
     expect(el("progress-footer-left").textContent).toBe("1 cancelled");
     await runAt(4 * 1024 * 1024, [0, 65], uploaded);
@@ -301,7 +320,7 @@ describe("the slow-transfer hint", () => {
     uploads[0].finish("done");
     await vi.advanceTimersByTimeAsync(30_000);
     expect(el("progress-footer-left").textContent).toBe("1 done, 1 error, 4 cancelled");
-    await startBatch("long.bin");
+    await uploadOnly("long.bin");
     await finishScans();
     await runAt(4 * 1024 * 1024, [0, 65], uploaded);
     expect(hint().hidden).toBe(false);
@@ -310,10 +329,11 @@ describe("the slow-transfer hint", () => {
   });
 
   it("forgets on Reset what was left behind, by a Cancel before it or by the Reset itself", async () => {
-    await startBatch("cancelled.bin");
+    await stage(["cancelled.bin", "still-scanning.bin"]);
+    await uploadOnly("cancelled.bin");
     el("cancel-all-btn").click();
     await flushMicrotasks();
-    await startBatch("still-scanning.bin");
+    await uploadOnly("still-scanning.bin");
     el("reset-all-btn").click();
     await flushMicrotasks();
 

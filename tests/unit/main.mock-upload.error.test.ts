@@ -5,7 +5,7 @@
 // the row Error) and the zero-size progress fractions.
 import "fake-indexeddb/auto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { bootMain, el, fakeFolderFile, pickFolder } from "./helpers/mainHarness";
+import { bootMain, el, fakeFolderFile, pickFolder, selectOnly } from "./helpers/mainHarness";
 import { simulateProgress } from "../../src/lib/mockUpload";
 
 vi.mock("../../src/lib/mockUpload", async (importOriginal) => ({
@@ -46,30 +46,32 @@ beforeAll(async () => {
 
 describe("mock pipeline failures", () => {
   it("marks a file whose scan failed as an Error", async () => {
-    // A zero-byte real pick joins the injected fake file; mock mode simulates both.
-    pickFolder([fakeFolderFile("empty.bin", "extra/empty.bin", 0)]);
-    await vi.waitFor(() => {
-      expect(rows()).toHaveLength(2);
-    });
-
-    el("upload-all-btn").click();
-
-    // The injected (>0-byte) file fails both phases; the zero-byte one completes instantly.
-    await vi.waitFor(() => {
-      expect(el("progress-footer-left").textContent).toBe("1 done, 1 error");
-    });
-    const byTitle = (fragment: string) => rows().find((r) => r.title.includes(fragment))!;
-    expect(badgeOf(byTitle("/extra/")).textContent).toBe("Done");
-    expect(badgeOf(byTitle("/mock-dataset/")).textContent).toBe("Error");
-    expect(byTitle("/mock-dataset/").querySelector('[data-role="status"]')!.textContent).not.toMatch(/%$|^$/);
-  });
-
-  it("pluralizes the error tally as later batches fail too", async () => {
-    pickFolder([fakeFolderFile("more.bin", "extra2/more.bin", 4096)]);
+    // Real picks take the place of the injected fake file; mock mode simulates them just the same.
+    el("reset-all-btn").click();
+    pickFolder([
+      fakeFolderFile("empty.bin", "base/empty.bin", 0),
+      fakeFolderFile("broken.bin", "base/broken.bin", 4096),
+      fakeFolderFile("more.bin", "base/more.bin", 4096),
+    ]);
     await vi.waitFor(() => {
       expect(rows()).toHaveLength(3);
     });
 
+    selectOnly("empty.bin", "broken.bin");
+    el("upload-all-btn").click();
+
+    // The >0-byte file fails both phases; the zero-byte one completes instantly.
+    await vi.waitFor(() => {
+      expect(el("progress-footer-left").textContent).toBe("1 done, 1 error");
+    });
+    const byTitle = (fragment: string) => rows().find((r) => r.title.includes(fragment))!;
+    expect(badgeOf(byTitle("/empty.bin")).textContent).toBe("Done");
+    expect(badgeOf(byTitle("/broken.bin")).textContent).toBe("Error");
+    expect(byTitle("/broken.bin").querySelector('[data-role="status"]')!.textContent).not.toMatch(/%$|^$/);
+  });
+
+  it("pluralizes the error tally as later batches fail too", async () => {
+    selectOnly("more.bin");
     el("upload-all-btn").click();
 
     await vi.waitFor(() => {

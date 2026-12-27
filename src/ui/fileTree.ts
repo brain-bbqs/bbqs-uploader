@@ -5,8 +5,8 @@ export const DEFAULT_REVEAL_COUNT = 30;
 
 // Building the DOM for a very large dropped folder (thousands of directory nodes) in one
 // synchronous pass blocks the main thread long enough that the browser can't paint anything
-// (including the tree itself) until it's done. Yielding back to the event loop every
-// RENDER_CHUNK_SIZE nodes lets the browser interleave a paint between chunks.
+// until it's done. Yielding back to the event loop every RENDER_CHUNK_SIZE nodes lets the
+// browser interleave a paint between chunks.
 const RENDER_CHUNK_SIZE = 300;
 
 export function yieldToMain(): Promise<void> {
@@ -33,12 +33,14 @@ export interface RenderedFileTree {
  * with its own tri-state include checkbox, name, and size); which *file* rows are visible is
  * decided separately by `setRevealCount`, which the caller should run once it has appended its
  * file rows. `onDirCheckbox` fires when a folder's checkbox is toggled — keeping the checkbox's
- * tri-state and the size label in step with the selection is the caller's job (via `dirs`).
+ * tri-state and the size label in step with the selection is the caller's job (via `dirs`). Stops
+ * after a pause in which `isCurrent` has turned false, with only a part of the tree.
  */
 export async function renderFileTree(
   root: HTMLUListElement,
   entries: DroppedFile[],
   onDirCheckbox?: (dirPath: string, checked: boolean) => void,
+  isCurrent: () => boolean = () => true,
 ): Promise<RenderedFileTree> {
   const targets = new Map<File, HTMLUListElement>();
   const dirs = new Map<string, DirRowEls>();
@@ -47,6 +49,7 @@ export async function renderFileTree(
   async function renderNode(node: TreeNode, container: HTMLUListElement): Promise<void> {
     for (const entry of node.files) targets.set(entry.file, container);
     for (const child of node.dirs.values()) {
+      if (!isCurrent()) return;
       const size = sumSize(child);
 
       const li = document.createElement("li");
@@ -163,10 +166,9 @@ function seeAllFiles(ul: HTMLUListElement): void {
   updateMoreIndicator(ul, 0);
 }
 
-// The "… N more files" placeholder is created lazily, updated in place, and kept as the last row
-// of its directory (file rows appended by later drops would otherwise land after it). Its
-// right-aligned "[see all files]" link opens just that directory in full without moving the
-// slider.
+// The "… N more files" placeholder is created lazily, as the last row of its directory, and updated in
+// place. Its right-aligned "[see all files]" link opens just that directory in full without moving
+// the slider.
 function updateMoreIndicator(ul: HTMLUListElement, hiddenCount: number): void {
   let more = ul.querySelector<HTMLLIElement>(":scope > .more-files");
   if (hiddenCount === 0) {
@@ -186,7 +188,7 @@ function updateMoreIndicator(ul: HTMLUListElement, hiddenCount: number): void {
     seeAll.setAttribute("aria-label", dirName ? `See all files in ${dirName}` : "See all files");
     seeAll.addEventListener("click", () => seeAllFiles(ul));
     more.append(label, seeAll);
+    ul.append(more);
   }
   more.querySelector(".more-files-label")!.textContent = `… ${hiddenCount} more file${hiddenCount === 1 ? "" : "s"}`;
-  if (more !== ul.lastElementChild) ul.appendChild(more);
 }

@@ -4,7 +4,15 @@
 // only when the test says so, on fake timers. The limits are covered by long-upload.test.ts.
 import "fake-indexeddb/auto";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { bootMain, el, fakeFolderFile, flushMicrotasks, pickFolder, useFakeClock } from "./helpers/mainHarness";
+import {
+  bootMain,
+  el,
+  fakeFolderFile,
+  flushMicrotasks,
+  pickFolder,
+  selectOnly,
+  useFakeClock,
+} from "./helpers/mainHarness";
 import { createHashPool } from "../../src/lib/etag-worker";
 import { uploadFile, type UploadOutcome } from "../../src/ui/processFile";
 
@@ -50,14 +58,29 @@ async function runAt(bytesPerSec: number, seconds: number, from: number, report:
   return bytesDone;
 }
 
-async function startUploading(...sizes: number[]): Promise<void> {
+/** Stages a folder with files of these sizes, and uploads just the first `count` of them. */
+async function startUploadingFirst(count: number, ...sizes: number[]): Promise<void> {
+  const files = sizes.map((size, i) => fakeFolderFile(`video-${i}.bin`, `base/video-${i}.bin`, size));
+  pickFolder(files);
+  await vi.advanceTimersByTimeAsync(500); // for the pauses in which many files are listed
+  if (count < files.length) selectOnly(...files.slice(0, count).map((file) => file.name));
+  await uploadSelected();
+}
+
+/** Uploads all that is left of the staged folder. */
+async function uploadRest(): Promise<void> {
+  el("select-all-btn").click();
+  await uploadSelected();
+}
+
+async function uploadSelected(): Promise<void> {
   scans = [];
   uploads = [];
-  pickFolder(sizes.map((size, i) => fakeFolderFile(`video-${i}.bin`, `base/video-${i}.bin`, size)));
-  await vi.advanceTimersByTimeAsync(500); // for the pauses in which many files are listed
   el("upload-all-btn").click();
   await flushMicrotasks();
 }
+
+const startUploading = (...sizes: number[]): Promise<void> => startUploadingFirst(sizes.length, ...sizes);
 
 /** Lets all scans end that have not been told otherwise. */
 async function finishScans(): Promise<void> {
@@ -291,10 +314,10 @@ it("goes by the size of the files up to 100 MB, without those that could not be 
 });
 
 it("does not take files for slow that wait for the connection next to another upload", async () => {
-  await startUploading(FILE_SIZE, FILE_SIZE);
+  await startUploadingFirst(2, FILE_SIZE, FILE_SIZE, ...Array<number>(240).fill(90 * MB));
   await finishScans();
   const large = uploads;
-  await startUploading(...Array<number>(240).fill(90 * MB));
+  await uploadRest();
   await finishScans();
   await runAt(50 * MB, 65, 0, (bytesDone) => {
     for (const { onProgress } of large) onProgress(bytesDone);
@@ -306,10 +329,10 @@ it("does not take files for slow that wait for the connection next to another up
 });
 
 it("goes by the small files once mostly those are left", async () => {
-  await startUploading(FILE_SIZE);
+  await startUploadingFirst(1, FILE_SIZE, ...Array<number>(900).fill(SMALL));
   await finishScan();
   const [large] = uploads;
-  await startUploading(...Array<number>(900).fill(SMALL));
+  await uploadRest();
   await finishScans();
   // The archive already has the large file, so it never gives a speed.
   large.onProgress(FILE_SIZE);
@@ -347,13 +370,13 @@ it("does not count what a failed file never sent as work that is left", async ()
 
 it("does not count files that a Cancel ended before their turn as work that is left", async () => {
   // Two are uploaded at a time, so the largest one is still waiting.
-  await startUploading(SMALL, 200 * MB, FILE_SIZE);
+  await startUploadingFirst(3, SMALL, 200 * MB, FILE_SIZE, ...Array<number>(900).fill(SMALL));
   await finishScans();
   el("cancel-all-btn").click();
   await vi.advanceTimersByTimeAsync(5000);
   expect(el("progress-footer-left").textContent).toBe("3 cancelled");
 
-  await startUploading(...Array<number>(900).fill(SMALL));
+  await uploadRest();
   await finishScans();
   await sendSmallFiles();
   // With the large file counted in, this would wait for the speed of a large file.
