@@ -85,8 +85,8 @@ async function finishSending(files: number): Promise<void> {
 const partsReached = (files: number) => vi.waitFor(() => expect(sendParts).toHaveLength(files));
 
 /** Another tab changes what is stored. */
-function storeElsewhere(oauth?: OAuthTokenSet): void {
-  const newValue = JSON.stringify({ dandisetId: "000123", oauth });
+function storeElsewhere(madeUp?: OAuthTokenSet): void {
+  const newValue = JSON.stringify({ dandisetId: "000123", oauth: madeUp });
   localStorage.setItem(STORAGE_KEY, newValue);
   announceStored(newValue);
 }
