@@ -14,9 +14,10 @@ interface FilePayload {
  * so the given payloads/paths are materialized into a fresh temp directory and that directory is
  * picked; the base folder's own name is kept as the first segment of every relativePath, so the
  * staged files come out under "dataset/" (the fixed folder name below). On-disk paths are
- * copied with their mtimes preserved, so checksum-cache keys survive the round-trip.
+ * copied with their mtimes preserved, so checksum-cache keys survive the round-trip. Returns that
+ * directory, for tests that change a file after it was picked.
  */
-export async function dropFile(page: Page, files: string | FilePayload | (string | FilePayload)[]): Promise<void> {
+export async function dropFile(page: Page, files: string | FilePayload | (string | FilePayload)[]): Promise<string> {
   const list = Array.isArray(files) ? files : [files];
   // The picked folder's name surfaces in the UI (the folder-summary label) and in every staged
   // path. mkdtemp's random suffix would otherwise leak into both and change on every run,
@@ -40,4 +41,5 @@ export async function dropFile(page: Page, files: string | FilePayload | (string
   await page.locator("#dropzone").click();
   const fileChooser = await fileChooserPromise;
   await fileChooser.setFiles(dir);
+  return dir;
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.23
+
+#### 🐛 Bug Fix
+
+- A file that was changed, moved or deleted after it was chosen, or whose drive was disconnected, now says so instead of reporting a network problem ([#PRNUM](https://github.com/brain-bbqs/bbqs-uploader/pull/PRNUM))
+
 ## 1.3.22
 
 #### 🚀 Enhancement
