@@ -68,6 +68,9 @@ export async function uploadFile(
     // existing blob without re-transferring bytes when the content is already known.
     row.setBadge("Uploading", "upload");
     const existing = await findExistingAsset(cfg, path);
+    // Without this, a file cancelled during the lookup would still open an upload on the archive, and
+    // one whose content the archive already has would even be registered: it has no part to stop at.
+    abort.signal.throwIfAborted();
 
     // --- 3. Blob upload --------------------------------------------------
     const { blobId, reused } = await uploadBlob(
@@ -107,6 +110,9 @@ export async function uploadFile(
       row.setBadge("Cancelled", "warn");
       return "cancelled";
     }
+    // One part that failed for good fails the file, but its other parts would go on being sent, out
+    // of reach for Cancel and Reset once the controller is dropped below.
+    abort.abort();
     onUploadProgress?.(file.size);
     await reportUploadError(e, row, cfg);
     return "error";

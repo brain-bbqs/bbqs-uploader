@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.23
+
+#### 🐛 Bug Fix
+
+- Fixed "Cancel" leaving out files that were scanned and waiting their turn, which were uploaded anyway, and going away once the first of two overlapping uploads ended ([#127](https://github.com/brain-bbqs/bbqs-uploader/pull/127))
+- Stopped a file that failed from sending the rest of its parts in the background, where neither "Cancel" nor "Reset" could stop them ([#127](https://github.com/brain-bbqs/bbqs-uploader/pull/127))
+
 ## 1.3.22
 
 #### 🚀 Enhancement
