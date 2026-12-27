@@ -250,12 +250,15 @@ function startHashing(file: File, row: FileRow, relativePath: string): HashJob {
 // Mock counterpart to startHashing(): animates the "Scanning" phase for a fake (or, in mock mode,
 // a genuinely dropped) file instead of running it through the real hash pool.
 function startMockHashing(file: File, row: FileRow): HashJob {
-  return registerHashJob(file, row, [], (signal) =>
-    simulateProgress(file.size, mockDurationMs(file, "drive"), signal, (bytesDone) => {
+  return registerHashJob(file, row, [], async (signal) => {
+    // Until the whole batch is counted, as the files share the speed of a paced preview.
+    await Promise.resolve();
+    await simulateProgress(file.size, mockDurationMs(file, "drive"), signal, (bytesDone) => {
       row.setProgress(Math.min(0.999, file.size > 0 ? bytesDone / file.size : 1));
       reportHashBytes(file, bytesDone, false);
-    }).then(() => "mock-etag"),
-  );
+    });
+    return "mock-etag";
+  });
 }
 
 // Debug-only escape hatch for looking at the slow-transfer hint: "?test&mock_upload=N&slow_transfer"
@@ -273,21 +276,24 @@ function readTestSlowTransferOverride(): SlowTransfer | null {
 const slowTransferPreview = readTestSlowTransferOverride();
 
 // Debug-only escape hatches for the two messages about long uploads. "?test&mock_upload=N&long_upload"
-// shows the note with a made-up time left, as "slow_transfer" does too, since a slow upload usually
-// has both. "?test&mock_upload=N&stalled_upload" keeps the mock uploads at 0% and shows the
-// stall at once. No effect on a real upload; see docs/README.md.
+// sends the mock files at a made-up speed that takes hours and shows the note that goes with it, as
+// "slow_transfer" does too. "?test&mock_upload=N&stalled_upload" keeps the mock uploads at 0% and
+// shows the stall at once. No effect on a real upload; see docs/README.md.
 function hasTestFlag(name: string): boolean {
   const params = new URLSearchParams(window.location.search);
   return params.has("test") && params.has(name);
 }
-const longUploadPreview = hasTestFlag("long_upload") || slowTransferPreview !== null;
 const stalledUploadPreview = hasTestFlag("stalled_upload");
-const PREVIEW_SECONDS_LEFT = 14 * 60 * 60;
-const SLOW_PREVIEW_STRETCH = 10;
+/** The phase that a preview slows down, and how fast that one runs. */
+const pacedPreview: { side: TransferSide; bytesPerSec: number } | null =
+  slowTransferPreview ?? (hasTestFlag("long_upload") ? { side: "network", bytesPerSec: 15 * 1024 * 1024 } : null);
 
 function mockDurationMs(file: File, side: TransferSide): number {
   if (side === "network" && stalledUploadPreview) return Infinity;
-  return mockPhaseDurationMs(file.size) * (slowTransferPreview?.side === side ? SLOW_PREVIEW_STRETCH : 1);
+  if (pacedPreview?.side !== side) return mockPhaseDurationMs(file.size);
+  // The files that are sent at the same time share the speed; every scan runs at once.
+  const sharedBy = side === "drive" ? totalFiles : Math.min(totalFiles, FILE_CONCURRENCY);
+  return (file.size * sharedBy * 1000) / pacedPreview.bytesPerSec;
 }
 
 // Mock counterpart to uploadFile(): animates the "Uploading" phase instead of hitting the real
@@ -560,8 +566,8 @@ function updateProgressSummary(): void {
   renderTransferHint(stalled ? STALLED_UPLOAD_MESSAGE : slow && slowTransferMessage(slow));
   // The tips are about speed, which is not what a stalled upload lacks.
   els.slowTransferBtn.hidden = stalled;
-  const note = longUploadNote.update(currentTimeLeft());
-  renderLongUploadNote(stalled ? null : note);
+  const time = longUploadNote.update(currentTimeLeft());
+  renderLongUploadNote(stalled ? null : time);
 }
 
 function isUploadStalled(): boolean {
@@ -583,12 +589,15 @@ function addPendingBytes(file: File, bytes: number): void {
 }
 
 function currentTimeLeft(): TimeLeft | null {
-  if (mockMode && longUploadPreview) {
-    const uploading = uploadingFiles.size > 0;
-    return uploading || activeHashes.size > 0 ? { seconds: PREVIEW_SECONDS_LEFT, isMinimum: !uploading } : null;
-  }
   const { drive, network } = phaseProgress();
   if (network.status === "over" || network.bytesLeft <= 0) return null;
+  if (mockMode && pacedPreview) {
+    const isRunning = pacedPreview.side === "drive" ? drive.status !== "over" : uploadingFiles.size > 0;
+    const { bytesLeft } = pacedPreview.side === "drive" ? drive : network;
+    return isRunning
+      ? { seconds: bytesLeft / pacedPreview.bytesPerSec, isMinimum: pacedPreview.side === "drive" }
+      : null;
+  }
   const mostlyLargeFiles = pendingLargeFileBytes >= pendingBytes * SLOW_TRANSFER.largeFileShare;
   return batchTimeLeft(
     drive.status !== "over",
@@ -628,9 +637,10 @@ function renderTransferHint(message: string | null): void {
   if (message !== null && els.slowTransferText.textContent !== message) els.slowTransferText.textContent = message;
 }
 
-function renderLongUploadNote(note: string | null): void {
-  els.longUploadNote.hidden = note === null;
-  if (note !== null && els.longUploadNote.textContent !== note) els.longUploadNote.textContent = note;
+function renderLongUploadNote(time: string | null): void {
+  els.longUploadNote.hidden = time === null;
+  els.longUploadTime.hidden = !time;
+  if (time && els.longUploadTime.textContent !== time) els.longUploadTime.textContent = time;
 }
 
 // The slider's ruler is drawn at fixed percentages of the track — a tick per possible value

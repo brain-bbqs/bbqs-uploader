@@ -13,10 +13,10 @@ for (const { theme, width, param } of [
     test.setTimeout(60000);
     await page.setViewportSize({ width, height: 800 });
     await seedTheme(page, theme, { storageKey: THEME_KEY });
-    // Keeps the mock files small and out of random subfolders; see slow-transfer.spec.ts.
-    await page.addInitScript(() => (Math.random = () => 0));
-    await page.goto(`/?test&mock_upload=2&${param}`);
-    await expect(page.locator("#file-list .file-item")).toHaveCount(2);
+    // Files of 24 GB outside of subfolders; see slow-transfer.spec.ts.
+    await page.addInitScript(() => (Math.random = () => 0.24));
+    await page.goto(`/?test&mock_upload=4&${param}`);
+    await expect(page.locator("#file-list .file-item")).toHaveCount(4);
 
     await page.locator("#upload-all-btn").click();
     const hint = page.getByRole("status");
@@ -26,8 +26,13 @@ for (const { theme, width, param } of [
       await expect(hint.getByRole("button")).toBeHidden();
       await expect(note).toBeHidden();
     } else {
-      await expect(note).toHaveText("At least 14 hours left. Keep this tab open and your computer awake.");
-      await expect(note).toHaveText("About 14 hours left. Keep this tab open and your computer awake.");
+      await expect(note.locator("strong")).toHaveText("About 2 hours left", { timeout: 30000 });
+      await expect(note).toContainText("Keep this tab open and your computer awake.");
+      // Above the bars, whose own figures go with it.
+      const scanBar = page.getByRole("progressbar", { name: "Scanning progress" });
+      expect((await note.boundingBox())!.y).toBeLessThan((await scanBar.boundingBox())!.y);
+      await expect(page.locator("#progress-upload-rate")).toHaveText("15 MB/s", { timeout: 30000 });
+      await expect(page.locator("#progress-upload-pct")).toHaveText("0%");
       await expect(page.locator("#slow-transfer-hint")).toBeHidden();
     }
     await expectNoHorizontalOverflow(page);

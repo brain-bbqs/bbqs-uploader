@@ -18,9 +18,9 @@ for (const { theme, width, param, message } of [
     test.setTimeout(60000);
     await page.setViewportSize({ width, height: 800 });
     await seedTheme(page, theme, { storageKey: THEME_KEY });
-    // Keeps the mock files out of random subfolders: on a phone, the row of a deeply nested file is
-    // wider than the page, whatever the hint does.
-    await page.addInitScript(() => (Math.random = () => 0));
+    // Files of 24 GB, which take hours at the made-up speed, and outside of subfolders: on a phone, the
+    // row of a deeply nested file is wider than the page, whatever the hint does.
+    await page.addInitScript(() => (Math.random = () => 0.24));
     await page.goto(`/?test&mock_upload=2&${param}`);
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     await expect(page.locator("#file-list .file-item")).toHaveCount(2);

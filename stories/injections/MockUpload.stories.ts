@@ -82,12 +82,26 @@ function progressPhaseMarkup(opts: {
   `;
 }
 
+function longUploadNoteMarkup(timeLeft: string): string {
+  return `
+    <div class="long-upload-note">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.2 2" /></svg>
+      <div>
+        <strong>${timeLeft}</strong>
+        <span>Keep this tab open and your computer awake.</span>
+      </div>
+    </div>
+  `;
+}
+
 /** What sets the stories apart: six files, and how their upload is going. */
 interface UploadState {
   entries: DroppedFile[];
   rate: string;
   eta: string;
   hint?: string;
+  /** What the note above the bars says is left. */
+  timeLeft?: string;
 }
 
 function midTransfer(): UploadState {
@@ -101,17 +115,17 @@ function slowTransfer(): UploadState {
     entries: localFolderFixture().slice(2, 8),
     rate: `${humanSize(slow.bytesPerSec)}/s`,
     eta: "~8 hours 8 minutes",
+    timeLeft: "About 8 hours left",
     hint: `
       <div class="slow-transfer-hint">
         <span>${slowTransferMessage(slow)}</span>
         <button type="button" class="mini-btn">See tips</button>
       </div>
-      <p class="long-upload-note">About 8 hours left. Keep this tab open and your computer awake.</p>
     `,
   };
 }
 
-function buildMockUploadPanel({ entries, rate, eta, hint }: UploadState): HTMLElement {
+function buildMockUploadPanel({ entries, rate, eta, hint, timeLeft }: UploadState): HTMLElement {
   const wrap = document.createElement("section");
   wrap.className = "card";
 
@@ -119,6 +133,7 @@ function buildMockUploadPanel({ entries, rate, eta, hint }: UploadState): HTMLEl
 
   wrap.innerHTML = `
     <div class="progress-summary">
+      ${timeLeft ? longUploadNoteMarkup(timeLeft) : ""}
       ${progressPhaseMarkup({
         kind: "scan",
         label: "Scanning",

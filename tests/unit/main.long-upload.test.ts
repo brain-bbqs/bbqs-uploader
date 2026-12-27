@@ -29,7 +29,12 @@ let uploads: { onProgress: (bytesDone: number) => void; finish: (outcome: Upload
 // The real upload can be waiting to try a part again, and notices a Cancel only after that.
 let abortTakesMs = 0;
 
-const note = () => (el("long-upload-note").hidden ? null : el("long-upload-note").textContent);
+/** The visible text of the note, or null when it is hidden. */
+function note(): string | null {
+  const lines = Array.from(el("long-upload-note").querySelectorAll<HTMLElement>("strong, span"));
+  if (el("long-upload-note").hidden) return null;
+  return lines.flatMap((line) => (line.hidden ? [] : [line.textContent])).join(". ");
+}
 const hint = () => (el("slow-transfer-hint").hidden ? null : el("slow-transfer-text").textContent);
 
 /** Moves the file along at a steady speed, a step a second, and returns how far it got. */

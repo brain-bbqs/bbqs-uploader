@@ -765,12 +765,31 @@
   flex: 1 1 14rem;
 }
 
-/* A quiet line, as it is there for as long as hours are left. */
+/* Above the bars, as it is the one thing to know before leaving the computer alone. */
 .long-upload-note {
-  margin: 0.9rem 0 0;
-  font-size: 0.85rem;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin-bottom: 0.9rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: var(--accent-soft);
+  font-size: 0.88rem;
   line-height: 1.45;
-  color: var(--muted);
+}
+.long-upload-note svg {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.long-upload-note strong {
+  display: block;
+  font-size: 1.05rem;
 }
 
 .progress-summary-footer {

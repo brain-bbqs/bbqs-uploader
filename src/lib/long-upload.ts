@@ -15,8 +15,6 @@ export const LONG_UPLOAD = {
 const HOUR = 60 * 60;
 const DAY = 24 * HOUR;
 
-const KEEP_AWAKE = "Keep this tab open and your computer awake.";
-
 export const STALLED_UPLOAD_MESSAGE =
   "Nothing has been sent for more than 2 minutes. Check your connection, and the drive your files are on.";
 
@@ -66,7 +64,8 @@ export function batchTimeLeft(scanning: boolean, scanSeconds: number | null, upl
 }
 
 export interface LongUploadNote {
-  /** The note to show for the time that is left, or null for none. */
+  /** The time to state in the note, "" while only less than an hour is known to be left, or null
+   *  for no note. */
   update(left: TimeLeft | null): string | null;
 }
 
@@ -103,9 +102,9 @@ export function createLongUploadNote(): LongUploadNote {
         stated = { count, unit, isMinimum };
       }
       const { count, unit, isMinimum } = stated;
-      if (count === 0) return KEEP_AWAKE;
+      if (count === 0) return "";
       const time = `${count} ${unit === HOUR ? "hour" : "day"}${count === 1 ? "" : "s"}`;
-      return `${isMinimum ? "At least" : "About"} ${time} left. ${KEEP_AWAKE}`;
+      return `${isMinimum ? "At least" : "About"} ${time} left`;
     },
   };
 }

@@ -84,21 +84,21 @@ describe("batchTimeLeft", () => {
 describe("createLongUploadNote", () => {
   const about = (seconds: number) => ({ seconds, isMinimum: false });
 
-  it("asks to keep the tab open and the computer awake, with the time in hours or days", () => {
+  it("states the time in hours or days", () => {
     const note = (seconds: number, isMinimum = false) => createLongUploadNote().update({ seconds, isMinimum });
-    expect(note(14.2 * HOUR)).toBe("About 14 hours left. Keep this tab open and your computer awake.");
-    expect(note(14.9 * HOUR, true)).toBe("At least 14 hours left. Keep this tab open and your computer awake.");
-    expect(note(1.1 * HOUR)).toMatch(/^About 1 hour left\./);
-    expect(note(47 * HOUR)).toMatch(/^About 47 hours left\./);
-    expect(note(3.2 * DAY)).toMatch(/^About 3 days left\./);
-    expect(note(3.9 * DAY, true)).toMatch(/^At least 3 days left\./);
+    expect(note(14.2 * HOUR)).toBe("About 14 hours left");
+    expect(note(14.9 * HOUR, true)).toBe("At least 14 hours left");
+    expect(note(1.1 * HOUR)).toMatch(/^About 1 hour left$/);
+    expect(note(47 * HOUR)).toMatch(/^About 47 hours left$/);
+    expect(note(3.2 * DAY)).toMatch(/^About 3 days left$/);
+    expect(note(3.9 * DAY, true)).toMatch(/^At least 3 days left$/);
   });
 
   it("says nothing with an hour or less left, and once shown stays until 40 minutes", () => {
     const note = createLongUploadNote();
     expect(note.update(about(HOUR))).toBeNull();
-    expect(note.update(about(HOUR + 1))).toMatch(/^About 1 hour left\./);
-    expect(note.update(about(41 * MINUTE))).toMatch(/^About 1 hour left\./);
+    expect(note.update(about(HOUR + 1))).toMatch(/^About 1 hour left$/);
+    expect(note.update(about(41 * MINUTE))).toMatch(/^About 1 hour left$/);
     expect(note.update(about(39 * MINUTE))).toBeNull();
     expect(note.update(about(50 * MINUTE))).toBeNull();
     expect(note.update(null)).toBeNull();
@@ -108,38 +108,38 @@ describe("createLongUploadNote", () => {
     const note = createLongUploadNote();
     const said = [14.4, 14.6, 14.4, 13.4, 14.6].map((hours) => note.update(about(hours * HOUR)));
     expect(new Set(said).size).toBe(1);
-    expect(note.update(about(12.5 * HOUR))).toMatch(/^About 13 hours left\./);
-    expect(note.update(about(5 * HOUR))).toMatch(/^About 5 hours left\./);
-    expect(note.update(about(4.2 * HOUR))).toMatch(/^About 4 hours left\./);
-    expect(note.update(about(40 * HOUR))).toMatch(/^About 40 hours left\./);
-    expect(note.update(about(36.5 * HOUR))).toMatch(/^About 40 hours left\./);
-    expect(note.update(about(35.5 * HOUR))).toMatch(/^About 36 hours left\./);
+    expect(note.update(about(12.5 * HOUR))).toMatch(/^About 13 hours left$/);
+    expect(note.update(about(5 * HOUR))).toMatch(/^About 5 hours left$/);
+    expect(note.update(about(4.2 * HOUR))).toMatch(/^About 4 hours left$/);
+    expect(note.update(about(40 * HOUR))).toMatch(/^About 40 hours left$/);
+    expect(note.update(about(36.5 * HOUR))).toMatch(/^About 40 hours left$/);
+    expect(note.update(about(35.5 * HOUR))).toMatch(/^About 36 hours left$/);
   });
 
   it("changes from a minimum to an estimate as soon as it can", () => {
     const note = createLongUploadNote();
-    expect(note.update({ seconds: 5 * HOUR, isMinimum: true })).toMatch(/^At least 5 hours left\./);
-    expect(note.update(about(5.1 * HOUR))).toMatch(/^About 5 hours left\./);
+    expect(note.update({ seconds: 5 * HOUR, isMinimum: true })).toMatch(/^At least 5 hours left$/);
+    expect(note.update(about(5.1 * HOUR))).toMatch(/^About 5 hours left$/);
   });
 
   it("never claims more than the minimum that is left, and does not take it back at every change", () => {
     const note = createLongUploadNote();
     const minimumOf = (hours: number) => note.update({ seconds: hours * HOUR, isMinimum: true });
-    expect(minimumOf(3.05)).toMatch(/^At least 3 hours left\./);
-    expect(minimumOf(2.95)).toMatch(/^At least 2 hours left\./);
-    expect(minimumOf(3.05)).toMatch(/^At least 2 hours left\./);
-    expect(minimumOf(3.3)).toMatch(/^At least 3 hours left\./);
+    expect(minimumOf(3.05)).toMatch(/^At least 3 hours left$/);
+    expect(minimumOf(2.95)).toMatch(/^At least 2 hours left$/);
+    expect(minimumOf(3.05)).toMatch(/^At least 2 hours left$/);
+    expect(minimumOf(3.3)).toMatch(/^At least 3 hours left$/);
   });
 
-  it("keeps asking without a time once a minimum is below an hour, but does not start with one", () => {
+  it("stays, without a time, once a minimum is below an hour, but does not start with one", () => {
     const note = createLongUploadNote();
     const minimumOf = (seconds: number) => note.update({ seconds, isMinimum: true });
     expect(minimumOf(HOUR)).toBeNull();
-    expect(minimumOf(HOUR + 1)).toMatch(/^At least 1 hour left\./);
-    expect(minimumOf(HOUR - 1)).toBe("Keep this tab open and your computer awake.");
-    expect(minimumOf(0)).toBe("Keep this tab open and your computer awake.");
-    expect(note.update(about(5 * HOUR))).toMatch(/^About 5 hours left\./);
-    expect(minimumOf(0)).toBe("Keep this tab open and your computer awake.");
+    expect(minimumOf(HOUR + 1)).toMatch(/^At least 1 hour left$/);
+    expect(minimumOf(HOUR - 1)).toBe("");
+    expect(minimumOf(0)).toBe("");
+    expect(note.update(about(5 * HOUR))).toMatch(/^About 5 hours left$/);
+    expect(minimumOf(0)).toBe("");
     expect(note.update(about(30 * MINUTE))).toBeNull();
   });
 });
