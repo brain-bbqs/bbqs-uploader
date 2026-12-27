@@ -16,8 +16,8 @@ try {
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>BBQS Uploader</title>
     <link rel="icon" href="./favicon.ico" />
-    <script type="module" crossorigin src="./assets/index-I4g2fvDM.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-EUT_DePP.css">
+    <script type="module" crossorigin src="./assets/index-DNT59jfR.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BnT5NuHz.css">
   </head>
   <body>
     <a
@@ -207,6 +207,17 @@ try {
 
       <section class="card" id="files-card" hidden>
         <div id="progress-summary" class="progress-summary" hidden>
+          <!-- Not a live region: it changes with the time left, and none of it is news. -->
+          <div id="long-upload-note" class="long-upload-note" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v5l3.2 2" />
+            </svg>
+            <div>
+              <strong id="long-upload-time"></strong>
+              <span>Keep this tab open and your computer awake.</span>
+            </div>
+          </div>
           <div class="progress-phase progress-phase--scan">
             <div class="progress-phase-head">
               <span class="progress-phase-dot" aria-hidden="true"></span>
@@ -282,8 +293,6 @@ try {
                 <button type="button" id="slow-transfer-btn" class="mini-btn">See tips</button>
               </div>
             </div>
-            <!-- Outside the live region: it changes with the time left, and none of it is news. -->
-            <p id="long-upload-note" class="long-upload-note" hidden></p>
           </div>
           <div class="progress-summary-footer">
             <span id="progress-footer-left"></span>
