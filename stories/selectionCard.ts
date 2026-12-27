@@ -8,8 +8,9 @@ import { plural } from "../src/lib/plural";
 import { createSelectionModel, type SelectionFile, type SelectionSummary } from "../src/lib/selection";
 import { renderFileTree, type DirRowEls } from "../src/ui/fileTree";
 import { createFileRow, type FileRow } from "../src/ui/fileRow";
+import { renderRemoteBanner, type RemoteBannerState } from "../src/ui/remoteBanner";
 import type { DroppedFile } from "../src/lib/fileTree";
-import emberLogoUrl from "../src/assets/ember-logo.png";
+import { pageElement, partsOf } from "./utils";
 
 export interface SelectionCardOptions {
   entries: DroppedFile[];
@@ -182,60 +183,19 @@ export function buildSelectionTree(opts: SelectionCardOptions): HTMLElement {
   return root;
 }
 
-function emberLogoImg(): HTMLImageElement {
-  const img = document.createElement("img");
-  img.src = emberLogoUrl;
-  img.alt = "";
-  img.className = "remote-banner-logo";
-  return img;
-}
-
-export type RemoteBannerState =
-  { kind: "checking" } | { kind: "checked"; files: number; bytes: number } | { kind: "failed" };
-
-/** The "already on EMBER" banner in a given state, using the production markup and classes. */
-export function buildRemoteBanner(state: RemoteBannerState): HTMLDivElement {
-  const banner = document.createElement("div");
-  banner.className = "remote-banner";
-  banner.innerHTML = `
-    <span data-role="icon" aria-hidden="true"></span>
-    <div>
-      <div class="remote-banner-title"></div>
-      <div class="remote-banner-body"></div>
-    </div>
-    <button type="button" aria-label="Re-check EMBER" title="Re-check EMBER">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
-        stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <polyline points="23 4 23 10 17 10" />
-        <path d="M20.49 15 A9 9 0 1 1 18.36 5.64 L23 10" />
-      </svg>
-    </button>
-  `;
-  const icon = banner.querySelector<HTMLSpanElement>('[data-role="icon"]')!;
-  const title = banner.querySelector<HTMLDivElement>(".remote-banner-title")!;
-  const body = banner.querySelector<HTMLDivElement>(".remote-banner-body")!;
-  if (state.kind === "checking") {
-    banner.querySelector("button")!.hidden = true;
-    icon.className = "remote-banner-spinner";
-    title.textContent = "Checking EMBER…";
-    body.textContent = "Listing what is already in this dataset.";
-  } else if (state.kind === "failed") {
-    banner.classList.add("failed");
-    icon.textContent = "⚠️";
-    title.textContent = "Couldn't check what's already on EMBER";
-    body.textContent = "Everything below is treated as new; re-check to try again.";
-  } else if (state.files === 0) {
-    banner.classList.add("checked");
-    icon.className = "remote-banner-icon-logo";
-    icon.replaceChildren(emberLogoImg());
-    title.textContent = "Nothing uploaded yet";
-    body.textContent = "This dataset is currently empty.";
-  } else {
-    banner.classList.add("checked");
-    icon.className = "remote-banner-icon-logo";
-    icon.replaceChildren(emberLogoImg());
-    title.textContent = `Already on EMBER: ${state.files} ${plural(state.files, "file")} (${humanSize(state.bytes)})`;
-    body.textContent = "Existing files are deselected below; re-select to replace the previous upload.";
-  }
-  return banner;
+/** The page's banner about what is already on EMBER, in a given state. */
+export function buildRemoteBanner(state: RemoteBannerState): HTMLElement {
+  const remoteBanner = pageElement<HTMLDivElement>("remote-banner");
+  const part = partsOf(remoteBanner);
+  renderRemoteBanner(
+    {
+      remoteBanner,
+      remoteBannerIcon: part("remote-banner-icon"),
+      remoteBannerTitle: part("remote-banner-title"),
+      remoteBannerBody: part("remote-banner-body"),
+      remoteRecheckBtn: part("remote-recheck-btn"),
+    },
+    state,
+  );
+  return remoteBanner;
 }

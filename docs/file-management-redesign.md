@@ -35,6 +35,7 @@ How file selection works since the post-user-testing redesign (PR #66), and why.
   pure state, unit-tested.
 - `src/lib/remote-listing.ts` — the `sourcedata/raw/` listing client.
 - `src/main.ts` — all DOM wiring; boot-tested by `tests/unit/main.smoke.test.ts`.
+  `src/ui/remoteBanner.ts` draws the banner.
 - Stories under **Components/** (Dropzone, Selection tree, Remote contents banner, Upload card)
   exercise the same modules with deterministic fixtures (`stories/fixtures.ts`).
 - Live demo without an account: `?test&mock_upload=25&remote_listing=8` (see `docs/README.md`).
