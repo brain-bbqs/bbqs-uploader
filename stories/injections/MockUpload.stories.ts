@@ -168,8 +168,11 @@ function buildMockUploadPanel({ entries, rate, eta, hint }: UploadState): HTMLEl
   rows[3]?.setBadge("Uploading", "upload");
   rows[3]?.setStatus("21%");
   rows[3]?.setProgress(0.21);
-  rows[4]?.setBadge("Scanning", "scan");
-  rows[4]?.setProgress(0.8);
+  // Not next to the hint, which rules out the drive only once every scan is over.
+  if (!hint) {
+    rows[4]?.setBadge("Scanning", "scan");
+    rows[4]?.setProgress(0.8);
+  }
 
   return withCard(wrap);
 }

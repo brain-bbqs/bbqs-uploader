@@ -5,7 +5,7 @@ import { SPEED_TIPS_COLLAPSED_KEY, THEME_KEY } from "../../../src/lib/settings";
 // Exercises the "?test&mock_upload=N&slow_transfer" live test injection documented in
 // docs/README.md, on a phone in one theme and a desktop in the other.
 for (const { theme, width, param, message } of [
-  { theme: "light", width: 320, param: "slow_transfer", message: "A wired connection may help." },
+  { theme: "light", width: 320, param: "slow_transfer", message: "A wired or faster internet connection may help." },
   {
     theme: "dark",
     width: 1280,

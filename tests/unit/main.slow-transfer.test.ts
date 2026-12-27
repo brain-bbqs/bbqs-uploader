@@ -125,7 +125,7 @@ describe("the slow-transfer hint", () => {
     await runAt(30 * 1024 * 1024, [55, 65], scanned);
     expect(hint().hidden).toBe(false);
     expect(el("slow-transfer-text").textContent).toBe(
-      "Your files are being read at about 30 MB/s. A faster drive, or a USB 3.0, USB-C or Thunderbolt connection, may help.",
+      "Your files are being read at about 30 MB/s. A faster drive, or a faster connection to it (USB 3.0, USB-C, Thunderbolt or wired network), may help.",
     );
   });
 
@@ -156,7 +156,7 @@ describe("the slow-transfer hint", () => {
     expect(hint().hidden).toBe(false);
     // The scan read at 30 MB/s.
     expect(el("slow-transfer-text").textContent).toBe(
-      "Your upload is running at about 4.0 MB/s, much slower than your drive can read. A wired connection may help.",
+      "Your upload is running at about 4.0 MB/s, much slower than your drive can read. A wired or faster internet connection may help.",
     );
   });
 

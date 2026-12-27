@@ -30,7 +30,9 @@ export const SLOW_TRANSFER = {
   largeFileShare: 0.5,
   /** Hysteresis, so that the hint does not flicker around a limit: once shown, it stays until the
    *  speed is this many times the limit, or the share of large files this many times smaller than
-   *  asked for, and moves to the other side only when that one takes this many times as long. */
+   *  asked for, and moves to the other side only when that one takes this many times as long. The
+   *  drive, once ruled out, stays so until the scan was not even `driveRuledOutFactor` divided by
+   *  this many times as fast. */
   recoveryFactor: 1.5,
   /** The speed in the hint is restated once it is off by this share, not at every change: a screen
    *  reader reads the hint out again each time. */
@@ -60,7 +62,8 @@ export interface SlowTransfer {
 
 export interface SlowTransferMonitor {
   /** Adds bytes that `side` had moved by `now` for a file of `fileSize` bytes; negative when a part
-   *  starts over. Only what was really read or sent, not what a saved checksum spared. */
+   *  starts over, which does not undo that they were sent. Only what was really read or sent, not
+   *  what a saved checksum spared. */
   addBytes(now: number, side: TransferSide, bytes: number, fileSize: number): void;
   /** The slow transfer to tell the user about at `now`, if any. */
   check(now: number, progress: Record<TransferSide, PhaseProgress>): SlowTransfer | null;
@@ -75,7 +78,9 @@ interface Sample {
 
 interface SlowPhase {
   side: TransferSide;
+  /** The speed to state, which lags behind the measured one; see `restateShare`. */
   bytesPerSec: number;
+  measuredBytesPerSec: number;
   secondsLeft: number;
 }
 
@@ -88,6 +93,8 @@ function createPhaseMonitor(side: TransferSide, limitBytesPerSec: number, maxSil
   let silentSince: number | null = null;
   let samples: Sample[] = [];
   let slow: SlowPhase | null = null;
+  // The time on `clock` up to which the phase had to share the drive with the other one.
+  let sharedUntil = 0;
   // All that moved and how long it took, kept after the phase is over. Without what came after a
   // silence that is left out, which would look faster than it was.
   let totalBytes = 0;
@@ -100,6 +107,7 @@ function createPhaseMonitor(side: TransferSide, limitBytesPerSec: number, maxSil
     silentSince = null;
     samples = [];
     slow = null;
+    sharedUntil = 0;
   }
 
   function evaluate(bytesLeft: number): void {
@@ -112,7 +120,7 @@ function createPhaseMonitor(side: TransferSide, limitBytesPerSec: number, maxSil
     const first = samples[0];
     const elapsedMs = clock - first.time;
     const moved = bytes - first.bytes;
-    // Too early to tell, or parts that started over took back all that moved.
+    // Too early to tell, or nothing but parts that started over.
     if (elapsedMs < SLOW_TRANSFER.windowMs || moved <= 0) return;
 
     const bytesPerSec = moved / (elapsedMs / 1000);
@@ -127,13 +135,18 @@ function createPhaseMonitor(side: TransferSide, limitBytesPerSec: number, maxSil
         return;
       }
       const change = Math.abs(bytesPerSec - slow.bytesPerSec) / slow.bytesPerSec;
-      slow = { side, bytesPerSec: change < SLOW_TRANSFER.restateShare ? slow.bytesPerSec : bytesPerSec, secondsLeft };
+      slow = {
+        side,
+        bytesPerSec: change < SLOW_TRANSFER.restateShare ? slow.bytesPerSec : bytesPerSec,
+        measuredBytesPerSec: bytesPerSec,
+        secondsLeft,
+      };
     } else if (
       bytesPerSec < limitBytesPerSec &&
       secondsLeft > SLOW_TRANSFER.minSecondsLeft &&
       largeFileShare >= SLOW_TRANSFER.largeFileShare
     ) {
-      slow = { side, bytesPerSec, secondsLeft };
+      slow = { side, bytesPerSec, measuredBytesPerSec: bytesPerSec, secondsLeft };
     }
   }
 
@@ -143,6 +156,13 @@ function createPhaseMonitor(side: TransferSide, limitBytesPerSec: number, maxSil
       totalBytes = 0;
       totalMs = 0;
     },
+    shareDrive(): void {
+      sharedUntil = clock;
+    },
+    /** Whether the measured speed is free of time in which the drive was shared. */
+    hadDriveToItself(): boolean {
+      return samples.length > 0 && samples[0].time >= sharedUntil;
+    },
     /** The average speed of everything that moved since the last reset, or null when that is too
      *  little to go by. */
     overallBytesPerSec(minBytes: number): number | null {
@@ -151,14 +171,15 @@ function createPhaseMonitor(side: TransferSide, limitBytesPerSec: number, maxSil
     addBytes(now: number, moved: number, fileSize: number): void {
       if (moved === 0) return;
       const silence = silentSince === null ? 0 : now - silentSince;
+      const sent = Math.max(0, moved);
       if (silence <= maxSilenceMs) {
         clock += silence;
         totalMs += silence;
-        totalBytes += moved;
+        totalBytes += sent;
       }
       silentSince = now;
-      bytes += moved;
-      if (fileSize >= SLOW_TRANSFER.largeFileBytes) largeFileBytes += moved;
+      bytes += sent;
+      if (fileSize >= SLOW_TRANSFER.largeFileBytes) largeFileBytes += sent;
     },
     check(now: number, { status, bytesLeft }: PhaseProgress): SlowPhase | null {
       if (status === "over" || bytesLeft <= 0) {
@@ -180,12 +201,12 @@ export function createSlowTransferMonitor(): SlowTransferMonitor {
     network: createPhaseMonitor("network", SLOW_TRANSFER.networkBytesPerSec, SLOW_TRANSFER.networkMaxSilenceMs),
   };
   let shown: SlowTransfer | null = null;
-  let scanOverSince: number | null = null;
+  let wasScanning = false;
 
   // While the scan runs, it and the upload share the drive, so its speed says nothing about how much
-  // of the drive the upload gets. The upload's average has to be free of that time as well.
-  function isDriveRuledOut(now: number, uploadBytesPerSec: number): boolean {
-    if (scanOverSince === null || now - scanOverSince < SLOW_TRANSFER.windowMs) return false;
+  // of the drive the upload gets.
+  function isDriveRuledOut(uploadBytesPerSec: number): boolean {
+    if (!phases.network.hadDriveToItself()) return false;
     const factor = SLOW_TRANSFER.driveRuledOutFactor / (shown?.driveRuledOut ? SLOW_TRANSFER.recoveryFactor : 1);
     const readBytesPerSec = phases.drive.overallBytesPerSec(SLOW_TRANSFER.minReadBytes);
     return readBytesPerSec !== null && readBytesPerSec >= uploadBytesPerSec * factor;
@@ -204,12 +225,15 @@ export function createSlowTransferMonitor(): SlowTransferMonitor {
       phases[side].addBytes(now, bytes, fileSize);
     },
     check(now, progress) {
-      scanOverSince = progress.drive.status === "over" ? (scanOverSince ?? now) : null;
+      const scanning = progress.drive.status !== "over";
+      // Also at the first check after the scan, for what was sent since the last one.
+      if (scanning || wasScanning) phases.network.shareDrive();
+      wasScanning = scanning;
       const slow = pick(phases.drive.check(now, progress.drive), phases.network.check(now, progress.network));
       shown = slow && {
         side: slow.side,
         bytesPerSec: slow.bytesPerSec,
-        driveRuledOut: slow.side === "network" && isDriveRuledOut(now, slow.bytesPerSec),
+        driveRuledOut: slow.side === "network" && isDriveRuledOut(slow.measuredBytesPerSec),
       };
       return shown;
     },
@@ -217,7 +241,7 @@ export function createSlowTransferMonitor(): SlowTransferMonitor {
       phases.drive.reset();
       phases.network.reset();
       shown = null;
-      scanOverSince = null;
+      wasScanning = false;
     },
   };
 }
@@ -225,9 +249,9 @@ export function createSlowTransferMonitor(): SlowTransferMonitor {
 export function slowTransferMessage({ side, bytesPerSec, driveRuledOut }: SlowTransfer): string {
   const speed = `${humanSize(bytesPerSec)}/s`;
   if (side === "drive") {
-    return `Your files are being read at about ${speed}. A faster drive, or a USB 3.0, USB-C or Thunderbolt connection, may help.`;
+    return `Your files are being read at about ${speed}. A faster drive, or a faster connection to it (USB 3.0, USB-C, Thunderbolt or wired network), may help.`;
   }
   return driveRuledOut
-    ? `Your upload is running at about ${speed}, much slower than your drive can read. A wired connection may help.`
+    ? `Your upload is running at about ${speed}, much slower than your drive can read. A wired or faster internet connection may help.`
     : `Your upload is running at about ${speed}. The drive or the connection could be the cause.`;
 }

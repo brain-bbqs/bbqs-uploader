@@ -35,7 +35,7 @@ it("shows the network hint during the mock upload only", async () => {
   await vi.advanceTimersByTimeAsync(PHASE_MS * 9);
   expect(el("slow-transfer-hint").hidden).toBe(false);
   expect(el("slow-transfer-text").textContent).toBe(
-    "Your upload is running at about 4.0 MB/s, much slower than your drive can read. A wired connection may help.",
+    "Your upload is running at about 4.0 MB/s, much slower than your drive can read. A wired or faster internet connection may help.",
   );
 
   await vi.advanceTimersByTimeAsync(PHASE_MS * 2);

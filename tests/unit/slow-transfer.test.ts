@@ -202,11 +202,18 @@ describe("createSlowTransferMonitor", () => {
     expect(startBatch().run(128, { drive }, 32).at(-1)).toMatchObject({ side: "drive", bytesPerSec: 4 * MB });
   });
 
-  it("takes back the bytes of a part that starts over", () => {
-    const batch = startBatch();
-    batch.run(61, { network: { bytesPerSec: 4 * MB } });
-    batch.addBytes("network", -10 * GB);
-    expect(batch.run(30, { network: { bytesPerSec: 4 * MB } }).at(-1)).toMatchObject({ bytesPerSec: 4 * MB });
+  it("does not take an upload for slower because parts start over", () => {
+    const slow = startBatch();
+    slow.run(61, { network: { bytesPerSec: 4 * MB } });
+    slow.addBytes("network", -10 * GB);
+    expect(slow.run(30, { network: { bytesPerSec: 4 * MB } }).at(-1)).toMatchObject({ bytesPerSec: 4 * MB });
+
+    // As after the computer slept, when every part on its way starts over.
+    const fast = startBatch();
+    fast.run(61, { network: { bytesPerSec: 20 * MB } });
+    fast.skip(3600);
+    fast.addBytes("network", -900 * MB);
+    expect(fast.run(61, { network: { bytesPerSec: 20 * MB } }).every((said) => said === null)).toBe(true);
   });
 
   it("does not count the time an upload waits for the next file's scan", () => {
@@ -310,6 +317,57 @@ describe("createSlowTransferMonitor", () => {
       expect(batch.run(61, upload).at(-1)).toMatchObject({ driveRuledOut: false });
     });
 
+    it("does not take a scan for slower either, because of a sleep or of a batch before a reset()", () => {
+      const drive = { bytesPerSec: 500 * MB };
+      const slept = startBatch();
+      slept.run(30, { drive });
+      slept.skip(8 * 3600);
+      slept.run(30, { drive });
+      slept.check({});
+      expect(slept.run(61, upload).at(-1)).toMatchObject({ driveRuledOut: true });
+
+      const { batch } = uploadAfterScan(5 * MB, 3600);
+      batch.reset();
+      batch.run(30, { drive });
+      batch.check({});
+      expect(batch.run(61, upload).at(-1)).toMatchObject({ driveRuledOut: true });
+    });
+
+    describe("with a scan at 25 MB/s, which rules nothing out for an upload at 9.5", () => {
+      const scan = { bytesPerSec: 25 * MB };
+      const network = { bytesPerSec: 9.5 * MB };
+
+      function verdictsAfter(disturb: (batch: ReturnType<typeof startBatch>) => void, during = network) {
+        const batch = startBatch();
+        batch.run(120, { drive: scan, network: during });
+        disturb(batch);
+        const said = batch.run(600, { network });
+        expect(said.at(-1)).toMatchObject({ side: "network" });
+        return new Set(said.map((slow) => slow?.driveRuledOut ?? null));
+      }
+
+      it("goes by the measured speed, not by the one it stated", () => {
+        // On its way up from 4 MB/s the hint stops at a speed that the scan was three times as fast as.
+        expect(verdictsAfter(() => {}, { bytesPerSec: 4 * MB })).not.toContain(true);
+      });
+
+      it("is not misled by parts that start over", () => {
+        const startOver = (batch: ReturnType<typeof startBatch>) => {
+          batch.run(120, { network });
+          batch.addBytes("network", -400 * MB);
+        };
+        expect(verdictsAfter(startOver)).not.toContain(true);
+      });
+
+      it("is not misled by a sleep right after the scan", () => {
+        const sleep = (batch: ReturnType<typeof startBatch>) => {
+          batch.run(5, { network });
+          batch.skip(3600);
+        };
+        expect(verdictsAfter(sleep, { bytesPerSec: 4 * MB })).not.toContain(true);
+      });
+    });
+
     it("never says it of a slow scan, and forgets it on reset()", () => {
       const drive = { bytesPerSec: 30 * MB };
       expect(startBatch().run(61, { drive }).at(-1)).toMatchObject({ side: "drive", driveRuledOut: false });
@@ -345,13 +403,13 @@ describe("slowTransferMessage", () => {
   it("gives the speed as the chips do, and blames the connection only with the drive ruled out", () => {
     const upload = { side: "network", bytesPerSec: 4 * 1024 * 1024 } as const;
     expect(slowTransferMessage({ ...upload, driveRuledOut: true })).toBe(
-      "Your upload is running at about 4.0 MB/s, much slower than your drive can read. A wired connection may help.",
+      "Your upload is running at about 4.0 MB/s, much slower than your drive can read. A wired or faster internet connection may help.",
     );
     expect(slowTransferMessage({ ...upload, driveRuledOut: false })).toBe(
       "Your upload is running at about 4.0 MB/s. The drive or the connection could be the cause.",
     );
     expect(slowTransferMessage({ side: "drive", bytesPerSec: 30 * 1024 * 1024, driveRuledOut: false })).toBe(
-      "Your files are being read at about 30 MB/s. A faster drive, or a USB 3.0, USB-C or Thunderbolt connection, may help.",
+      "Your files are being read at about 30 MB/s. A faster drive, or a faster connection to it (USB 3.0, USB-C, Thunderbolt or wired network), may help.",
     );
   });
 });
