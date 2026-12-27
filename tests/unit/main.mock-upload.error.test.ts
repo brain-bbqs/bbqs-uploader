@@ -62,6 +62,7 @@ describe("mock pipeline failures", () => {
     const byTitle = (fragment: string) => rows().find((r) => r.title.includes(fragment))!;
     expect(badgeOf(byTitle("/extra/")).textContent).toBe("Done");
     expect(badgeOf(byTitle("/mock-dataset/")).textContent).toBe("Error");
+    expect(byTitle("/mock-dataset/").querySelector('[data-role="status"]')!.textContent).not.toMatch(/%$|^$/);
   });
 
   it("pluralizes the error tally as later batches fail too", async () => {

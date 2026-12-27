@@ -1,10 +1,18 @@
 # Changelog
 
-## 1.3.26
+## 1.3.27
 
 #### 🚀 Enhancement
 
 - Added a message at the end of an upload in which files failed, with how many are missing and a button to choose the folder again and send only those ([#PRNUM](https://github.com/brain-bbqs/bbqs-uploader/pull/PRNUM))
+
+## 1.3.26
+
+#### 🐛 Bug Fix
+
+- Fixed "Cancel" leaving out files that were scanned and waiting their turn, which were uploaded anyway, and going away once the first of two overlapping uploads ended ([#127](https://github.com/brain-bbqs/bbqs-uploader/pull/127))
+- Fixed "Cancel" still adding a file to the dataset when it was clicked just after the file's last part was sent, or while the archive looked up content it already had ([#127](https://github.com/brain-bbqs/bbqs-uploader/pull/127))
+- Stopped a file that failed from sending the rest of its parts in the background, where neither "Cancel" nor "Reset" could stop them ([#127](https://github.com/brain-bbqs/bbqs-uploader/pull/127))
 
 ## 1.3.25
 

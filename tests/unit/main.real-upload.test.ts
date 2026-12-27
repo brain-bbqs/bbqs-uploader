@@ -203,12 +203,12 @@ describe("a real (non-mock) upload batch", () => {
     });
     expect(el("progress-footer-mid").textContent).toBe("1 replaced");
     expect(el("progress-hash-files").textContent).toContain("6");
-    // The two cancelled ones are missing as well.
+    // The two cancelled ones are missing as well, but not the empty file, which can never be sent.
     await vi.waitFor(() => {
       expect(el("failed-files-hint").hidden).toBe(false);
     });
     expect(el("failed-files-text").textContent).toBe(
-      "6 files were not uploaded. Choose the folder again to send only what is missing.",
+      "5 files were not uploaded. Choose the folder again to send only what is missing.",
     );
   });
 

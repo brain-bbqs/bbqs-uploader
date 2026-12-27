@@ -27,10 +27,11 @@ for (const { theme, width } of [
     );
     await expectNoHorizontalOverflow(page);
 
+    // The list stays until a folder is chosen.
     const chooser = page.waitForEvent("filechooser");
     await hint.getByRole("button", { name: "Choose folder" }).click();
     await chooser;
-    await expect(hint).toBeHidden();
-    await expect(page.locator("#file-list .file-item")).toHaveCount(0);
+    await expect(hint).toBeVisible();
+    await expect(page.locator("#file-list .file-item")).toHaveCount(4);
   });
 }

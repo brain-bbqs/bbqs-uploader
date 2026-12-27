@@ -50,10 +50,11 @@ it("is left alone while there is nothing new to say", async () => {
   expect(changes).toEqual([]);
 });
 
-it("opens the folder picker from its button, with an empty list", () => {
+it("keeps the list until a folder is chosen again", () => {
   const openPicker = vi.spyOn(el<HTMLInputElement>("folder-input"), "click").mockImplementation(() => {});
   el("failed-files-btn").click();
   expect(openPicker).toHaveBeenCalledTimes(1);
-  expect(document.querySelectorAll("#file-list .file-item")).toHaveLength(0);
-  expect(el("failed-files-hint").hidden).toBe(true);
+  el("folder-input").dispatchEvent(new Event("cancel"));
+  expect(document.querySelectorAll("#file-list .file-item")).toHaveLength(4);
+  expect(el("failed-files-hint").hidden).toBe(false);
 });
