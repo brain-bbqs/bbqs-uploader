@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.20
+
+#### 🏠 Internal
+
+- Removed unused code and image files, and corrected code comments that described earlier behavior ([#123](https://github.com/brain-bbqs/bbqs-uploader/pull/123))
+
 ## 1.3.19
 
 #### 🚀 Enhancement
