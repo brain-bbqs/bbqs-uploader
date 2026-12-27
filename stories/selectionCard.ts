@@ -4,6 +4,7 @@
 // duplicated here — main.ts's wiring is bound to the page-level element registry and can't be
 // imported piecemeal.
 import { humanSize } from "@brain-bbqs/utils";
+import { plural } from "../src/lib/plural";
 import { createSelectionModel, type SelectionFile, type SelectionSummary } from "../src/lib/selection";
 import { renderFileTree, type DirRowEls } from "../src/ui/fileTree";
 import { createFileRow, type FileRow } from "../src/ui/fileRow";
@@ -97,7 +98,7 @@ export function buildSelectionTree(opts: SelectionCardOptions): HTMLElement {
     }
     const s = selection.summary();
     const filesStrong = document.createElement("strong");
-    filesStrong.textContent = `${s.selectedFiles} of ${s.totalFiles} file${s.totalFiles === 1 ? "" : "s"}`;
+    filesStrong.textContent = `${s.selectedFiles} of ${s.totalFiles} ${plural(s.totalFiles, "file")}`;
     const bytesStrong = document.createElement("strong");
     bytesStrong.textContent = humanSize(s.selectedBytes);
     summaryEl.replaceChildren(filesStrong, " selected, ", bytesStrong, ` of ${humanSize(s.totalBytes)}`);
@@ -233,7 +234,7 @@ export function buildRemoteBanner(state: RemoteBannerState): HTMLDivElement {
     banner.classList.add("checked");
     icon.className = "remote-banner-icon-logo";
     icon.replaceChildren(emberLogoImg());
-    title.textContent = `Already on EMBER: ${state.files} file${state.files === 1 ? "" : "s"} (${humanSize(state.bytes)})`;
+    title.textContent = `Already on EMBER: ${state.files} ${plural(state.files, "file")} (${humanSize(state.bytes)})`;
     body.textContent = "Existing files are deselected below; re-select to replace the previous upload.";
   }
   return banner;

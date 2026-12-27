@@ -98,11 +98,16 @@ describe("real archive listings", () => {
     expect(el("files-card").hidden).toBe(false);
     expect(el("remote-recheck-btn").hidden).toBe(true);
 
-    call.reject(new Error("listing exploded"));
+    const error = new Error("listing exploded");
+    call.reject(error);
     await vi.waitFor(() => {
       expect(el("remote-banner-title").textContent).toBe("Couldn't check what's already on EMBER");
     });
     expect(el("remote-banner").classList.contains("failed")).toBe(true);
+    expect(console.warn).toHaveBeenLastCalledWith(
+      "Could not list the dataset's existing sourcedata/raw/ contents:",
+      error,
+    );
   });
 
   it("renders the browse from the winning listing, ignoring a stale slower response", async () => {
@@ -150,6 +155,7 @@ describe("real archive listings", () => {
     await vi.waitFor(() => {
       expect(el("remote-banner-title").textContent).toBe("On EMBER: 1 file (4 B)");
     });
+    expect(rowTitles()).toEqual(["sourcedata/raw/solo/one.bin"]); // and none of the former dataset's
   });
 
   it("keeps Select all a no-op while the read-only browse is showing", () => {
@@ -233,6 +239,24 @@ describe("real archive listings", () => {
     await listingCallAfter(() => pickFolder([fakeFolderFile("z.bin", "staged2/z.bin", 3)]));
     expect(rowTitles()).toEqual(["sourcedata/raw/staged2/z.bin"]);
     expect(el("remote-banner").hidden).toBe(false);
+  });
+
+  it("cuts a long list short again after a Reset, although the last one was opened in full", async () => {
+    const files = new Map(Array.from({ length: 40 }, (_, i) => [`sourcedata/raw/${i}.bin`, 1] as const));
+    const shown = () => document.querySelectorAll("#file-list .file-item:not([hidden])").length;
+    el("reset-all-btn").click();
+    (await listingCallAfter(() => el("load-remote-btn").click())).resolve(files);
+    await vi.waitFor(() => {
+      expect(shown()).toBe(30);
+    });
+    document.querySelector<HTMLButtonElement>("#file-list .see-all-files")!.click();
+    expect(shown()).toBe(40);
+
+    el("reset-all-btn").click();
+    (await listingCallAfter(() => el("load-remote-btn").click())).resolve(files);
+    await vi.waitFor(() => {
+      expect(shown()).toBe(30);
+    });
   });
 
   it("chunks the rendering of large drops and large browse listings", async () => {

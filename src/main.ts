@@ -70,7 +70,9 @@ import {
 import { createCurrentToken, type SessionConfig } from "./lib/session";
 import { settingsStore, STORAGE_KEY, THEME_KEY } from "./lib/settings";
 import { startLogin, handleRedirectCallback, revokeToken } from "./lib/oauth";
-import { generateMockDroppedFiles, mockPhaseDurationMs, simulateProgress } from "./lib/mockUpload";
+import { createMockFile, generateMockDroppedFiles, mockPhaseDurationMs, simulateProgress } from "./lib/mockUpload";
+import { readTestOverrides } from "./lib/test-overrides";
+import { plural } from "./lib/plural";
 import type { FileRow } from "./ui/fileRow";
 import type { DroppedFile } from "./lib/fileTree";
 import changelog from "../CHANGELOG.md?raw";
@@ -116,10 +118,20 @@ const uploadingFiles = new Set<File>();
 // above and below may already belong to the next batch, so a batch checks this before it acts. So does
 // a folder that is still being drawn (see addFiles).
 let resetSeq = 0;
-// Set once at startup by "?test&mock_upload=N" (see readTestMockUploadCount()); while true, every
-// file — mock or genuinely dropped — is scanned/uploaded by the simulated timers below instead of
-// the real hash pool and network, since this mode exists purely to showcase the UI. Not meant to
-// be combined with a real upload.
+// What the page's address makes up, to look at one of the page's states. Read anew at each use, except for
+// what holds from the start.
+const testOverrides = () => readTestOverrides(window.location.search);
+const {
+  signedOut: forceSignedOut,
+  freezeScan,
+  slowTransfer: slowTransferPreview,
+  paced: pacedPreview,
+  stalledUpload: stalledUploadPreview,
+} = testOverrides();
+let mockFailuresLeft = testOverrides().mockFailures;
+// Set once at startup by "?test&mock_upload=N"; while true, every file — mock or genuinely dropped —
+// is scanned/uploaded by the simulated timers below instead of the real hash pool and network, since
+// this mode exists purely to showcase the UI. Not meant to be combined with a real upload.
 let mockMode = false;
 
 // True while any upload batch is running; several can overlap, see `activeReporters`. A batch that
@@ -218,18 +230,7 @@ function registerHashJob(
   return job;
 }
 
-// Debug-only escape hatch that pins every scan at its just-started state: "?test&freeze_scan"
-// hands each file of a batch a hash job that never settles (it still rejects on "Cancel all"), so
-// the "Scanning" badge, Cancel button, and 0% summary figures hold still indefinitely. The
-// Chromatic file-queued snapshot relies on this: a real scan of a tiny file finishes in
-// milliseconds, racing the end-of-test capture between the mid-scan and scan-finished states —
-// see docs/README.md.
-function readTestFreezeScanOverride(): boolean {
-  const params = new URLSearchParams(window.location.search);
-  return params.has("test") && params.has("freeze_scan");
-}
-const freezeScan = readTestFreezeScanOverride();
-
+// Stands in for a scan with "?test&freeze_scan": it starts, and ends only when it is cancelled.
 function startFrozenHashing(file: File, row: FileRow): HashJob {
   return registerHashJob(
     file,
@@ -286,36 +287,6 @@ function startMockHashing(file: File, row: FileRow): HashJob {
     return "mock-etag";
   });
 }
-
-// Debug-only escape hatch for looking at the slow-transfer hint: "?test&mock_upload=N&slow_transfer"
-// shows it for as long as the mock files upload, and gives those more time than usual. Nothing is
-// measured: the speed is made up, and the value picks the message ("connection", the default,
-// "unclear", or "drive", which shows it during the scan instead). No effect on a real upload; see
-// docs/README.md.
-function readTestSlowTransferOverride(): SlowTransfer | null {
-  const params = new URLSearchParams(window.location.search);
-  if (!params.has("test") || !params.has("slow_transfer")) return null;
-  const cause = params.get("slow_transfer");
-  if (cause === "drive") return { side: "drive", bytesPerSec: 30 * 1024 * 1024, driveRuledOut: false };
-  return { side: "network", bytesPerSec: 4 * 1024 * 1024, driveRuledOut: cause !== "unclear" };
-}
-const slowTransferPreview = readTestSlowTransferOverride();
-
-// Debug-only escape hatches for the two messages about long uploads. "?test&mock_upload=N&long_upload"
-// sends the mock files at a made-up speed that takes hours and shows the note that goes with it, as
-// "slow_transfer" does too. "?test&mock_upload=N&stalled_upload" keeps the mock uploads at 0% and
-// shows the stall at once. No effect on a real upload; see docs/README.md.
-function hasTestFlag(name: string): boolean {
-  const params = new URLSearchParams(window.location.search);
-  return params.has("test") && params.has(name);
-}
-const stalledUploadPreview = hasTestFlag("stalled_upload");
-// "?test&mock_upload=N&failed_files" lets the first two mock files that are sent fail, for the message
-// at the end of such a batch.
-let mockFailuresLeft = hasTestFlag("failed_files") ? 2 : 0;
-/** The phase that a preview slows down, and how fast that one runs. */
-const pacedPreview: { side: TransferSide; bytesPerSec: number } | null =
-  slowTransferPreview ?? (hasTestFlag("long_upload") ? { side: "network", bytesPerSec: 15 * 1024 * 1024 } : null);
 
 function mockDurationMs(file: File, side: TransferSide): number {
   if (side === "network" && stalledUploadPreview) return Infinity;
@@ -417,8 +388,14 @@ interface RateTracker {
   firstProgressTime: number | null;
 }
 
-const hashRate: RateTracker = { lastSampleTime: null, lastSampleBytes: 0, bytesPerSec: 0, firstProgressTime: null };
-const uploadRate: RateTracker = { lastSampleTime: null, lastSampleBytes: 0, bytesPerSec: 0, firstProgressTime: null };
+const newRateTracker = (): RateTracker => ({
+  lastSampleTime: null,
+  lastSampleBytes: 0,
+  bytesPerSec: 0,
+  firstProgressTime: null,
+});
+let hashRate = newRateTracker();
+let uploadRate = newRateTracker();
 
 // Watches for a transfer slow enough that better equipment would help; see SLOW_TRANSFER for when.
 const slowTransfer = createSlowTransferMonitor();
@@ -596,7 +573,7 @@ function updateProgressSummary(): void {
 
   const leftParts: string[] = [];
   if (counts.done) leftParts.push(`${counts.done} done`);
-  if (counts.error) leftParts.push(`${counts.error} error${counts.error === 1 ? "" : "s"}`);
+  if (counts.error) leftParts.push(`${counts.error} ${plural(counts.error, "error")}`);
   if (counts.cancelled) leftParts.push(`${counts.cancelled} cancelled`);
   if (counts.blocked) leftParts.push(`${counts.blocked} blocked`);
   els.progressFooterLeft.textContent = leftParts.join(", ");
@@ -619,7 +596,7 @@ function renderFailedFiles(): void {
 
 function missingFilesMessage(): string | null {
   const { failed, elsewhere } = countMissingFiles();
-  const files = (count: number) => (count === 1 ? "1 file" : `${count} files`);
+  const files = (count: number) => `${count} ${plural(count, "file")}`;
   const notUploaded = `${files(failed)} ${failed === 1 ? "was" : "were"} not uploaded`;
   if (elsewhere === 0) {
     return failed > 0 ? `${notUploaded}. Choose the folder again to send only what is missing.` : null;
@@ -810,15 +787,6 @@ const humanSubjectsGate = createHumanSubjectsGate(
 );
 let humanSubjectsRefreshSeq = 0;
 
-// Debug-only escape hatch for previewing the signed-out UI regardless of the real sign-in state:
-// "?test&signed_out" forces every auth-dependent render to behave as if oauthTokens were null,
-// without ever touching it (or localStorage) — see docs/README.md.
-function readTestSignedOutOverride(): boolean {
-  const params = new URLSearchParams(window.location.search);
-  return params.has("test") && params.has("signed_out");
-}
-const forceSignedOut = readTestSignedOutOverride();
-
 function loadSettings(): void {
   const s = settingsStore.load();
   if (s) {
@@ -894,7 +862,7 @@ function updateDropzoneVisibility(): void {
 // folder's own diff tells that story, so the button retires.
 function updateLoadRemoteBtn(): void {
   const canReal = isSignedIn() && !!currentConfig().dandisetId;
-  const canTest = readTestRemoteListingCount() !== null && !!els.dandisetId.value;
+  const canTest = testOverrides().remoteListingCount !== null && !!els.dandisetId.value;
   els.loadRemoteBtn.hidden = folderPicked() || (!canReal && !canTest);
 }
 
@@ -961,14 +929,6 @@ function renderHumanSubjectsBanner(): void {
   humanSubjectsGate.render(els.dandisetId.value, humanSubjectsRequired && !!els.dandisetId.value);
 }
 
-// Debug-only companion to "?test&num_datasets=N": adding "&human_subjects" marks every fake
-// dataset as containing human-subjects data, so the warning banner and its confirm flow can be
-// previewed without a real flagged dandiset — see docs/README.md.
-function readTestHumanSubjectsOverride(): boolean {
-  const params = new URLSearchParams(window.location.search);
-  return params.has("test") && params.has("human_subjects");
-}
-
 // Re-resolves whether the newly selected dataset needs the human-subjects gate by fetching its
 // draft metadata and looking for the marker phrase in the description. While the fetch is in
 // flight the banner is hidden and the gate open; if the fetch fails the gate deliberately stays
@@ -982,7 +942,7 @@ async function refreshHumanSubjectsGate(): Promise<void> {
   // raw value: resolveConfig() deliberately blanks their negative identifiers out of
   // currentConfig(), so cfg.dandisetId can never carry the "-" marker.
   if (els.dandisetId.value.startsWith("-")) {
-    if (readTestHumanSubjectsOverride()) {
+    if (testOverrides().humanSubjects) {
       humanSubjectsRequired = true;
       renderHumanSubjectsBanner();
     }
@@ -1064,35 +1024,9 @@ function applyDatasetList(datasets: IncomingDandiset[]): void {
   }
 }
 
-// Debug-only escape hatch for previewing the dataset picker's various states without a real
-// account: e.g. "?test&num_datasets=2" fills in that many fake datasets, and "?test&num_datasets=0"
-// previews the no-datasets-found state. Adding "&embargoed=false" previews the upload-blocked
-// state instead of the (default) normal embargoed one. Bypasses sign-in entirely, so it also
-// works for a signed-out visitor. "?test" alone (no num_datasets) is a no-op, so the override
-// only ever kicks in when explicitly parameterized.
-function readTestDatasetOverride(): IncomingDandiset[] | null {
-  const params = new URLSearchParams(window.location.search);
-  const raw = params.get("num_datasets");
-  if (!params.has("test") || raw === null) return null;
-  const count = Math.max(0, Number(raw) || 0);
-  const embargoed = params.get("embargoed") !== "false";
-  // Negative identifiers (e.g. "-000001") so a fake dataset is never mistaken for a real one.
-  return Array.from({ length: count }, (_, i) => ({
-    identifier: `-${String(i + 1).padStart(6, "0")}`,
-    title: `Incoming: Test dataset ${i + 1}`,
-    embargoed,
-  }));
-}
-
 // Populates the Dataset card's dropdown from the signed-in user's owned dandisets.
 async function refreshDandisetOptions(): Promise<void> {
-  if (forceSignedOut) {
-    setDandisetPlaceholder("Please sign in to see your incoming datasets.");
-    updateViewDatasetLink();
-    void refreshHumanSubjectsGate();
-    return;
-  }
-  const testDatasets = readTestDatasetOverride();
+  const testDatasets = forceSignedOut ? null : testOverrides().datasets;
   if (testDatasets) {
     // Only the dataset list is faked; sign-in state (and thus the header avatar) still reflects
     // whatever the browser is really signed in as, if anything.
@@ -1105,7 +1039,7 @@ async function refreshDandisetOptions(): Promise<void> {
     void refreshHumanSubjectsGate();
     return;
   }
-  if (!oauthTokens) {
+  if (!isSignedIn()) {
     setDandisetPlaceholder("Please sign in to see your incoming datasets.");
     updateViewDatasetLink();
     void refreshHumanSubjectsGate();
@@ -1149,7 +1083,7 @@ function updateUploadBar(): void {
   // with rows nothing can be done to.
   els.uploadBar.hidden = selection.files().length === 0;
   els.uploadAllBtn.hidden = s.selectedFiles === 0;
-  els.uploadAllBtn.textContent = `Upload ${s.selectedFiles} file${s.selectedFiles === 1 ? "" : "s"} (${humanSize(s.selectedBytes)})`;
+  els.uploadAllBtn.textContent = `Upload ${s.selectedFiles} ${plural(s.selectedFiles, "file")} (${humanSize(s.selectedBytes)})`;
 }
 
 // Reflects one file's selection state onto its row: checkbox, dimming, and the badge/status pair
@@ -1211,13 +1145,19 @@ function refreshSelectionUI(): void {
   }
   const s = selection.summary();
   const filesStrong = document.createElement("strong");
-  filesStrong.textContent = `${s.selectedFiles} of ${s.totalFiles} file${s.totalFiles === 1 ? "" : "s"}`;
+  filesStrong.textContent = `${s.selectedFiles} of ${s.totalFiles} ${plural(s.totalFiles, "file")}`;
   const bytesStrong = document.createElement("strong");
   bytesStrong.textContent = humanSize(s.selectedBytes);
   els.selectionSummary.replaceChildren(filesStrong, " selected, ", bytesStrong, ` of ${humanSize(s.totalBytes)}`);
   updateUploadBar();
   updateUploadGate();
   updateIgnoreBoxDisabled();
+}
+
+/** Includes every file below a folder, or leaves them all out. The whole list is the folder "". */
+function applySubtreeChecked(dirPath: string, checked: boolean): void {
+  for (const f of selection.setSubtreeChecked(dirPath, checked)) applyRowAppearance(f);
+  refreshSelectionUI();
 }
 
 // The ignore entry box only affects files still waiting to be uploaded, so once a batch has
@@ -1321,26 +1261,14 @@ function renderRemoteBanner(state: RemoteBannerState | null): void {
     }
   } else if (state.kind === "browse") {
     showEmberBannerLogo();
-    els.remoteBannerTitle.textContent = `On EMBER: ${state.files} file${state.files === 1 ? "" : "s"} (${humanSize(state.bytes)})`;
+    els.remoteBannerTitle.textContent = `On EMBER: ${state.files} ${plural(state.files, "file")} (${humanSize(state.bytes)})`;
     els.remoteBannerBody.textContent =
       "Currently uploaded content; choose the matching base folder to submit new uploads.";
   } else {
     showEmberBannerLogo();
-    els.remoteBannerTitle.textContent = `Already on EMBER: ${state.files} file${state.files === 1 ? "" : "s"} (${humanSize(state.bytes)})`;
+    els.remoteBannerTitle.textContent = `Already on EMBER: ${state.files} ${plural(state.files, "file")} (${humanSize(state.bytes)})`;
     els.remoteBannerBody.textContent = "Existing files are deselected below; re-select to replace the previous upload.";
   }
-}
-
-// Debug-only escape hatch for previewing the "already on EMBER" diff without a real dataset:
-// "?test&remote_listing=N" fabricates a listing that marks the first N staged files (by path) as
-// already uploaded, with the first of them reporting a different size so one row shows
-// "Changed" — see docs/README.md.
-function readTestRemoteListingCount(): number | null {
-  const params = new URLSearchParams(window.location.search);
-  const raw = params.get("remote_listing");
-  if (!params.has("test") || raw === null) return null;
-  const count = Math.floor(Number(raw) || 0);
-  return count >= 0 ? count : null;
 }
 
 // The subfolders that the first listing of the dataset collapsed, null before it. Only that one
@@ -1378,6 +1306,25 @@ function forgetRemoteDiff(): void {
   refreshSelectionUI();
 }
 
+/** Lists what the dataset holds and shows it with `onListing`, unless `remoteCheckSeq` has moved on from `seq`
+ *  by then. The banner says how it goes. */
+async function withRemoteListing(
+  seq: number,
+  onListing: (listing: Map<string, number>) => void | Promise<void>,
+): Promise<void> {
+  renderRemoteBanner({ kind: "checking" });
+  try {
+    await ensureFreshOAuth();
+    const listing = await listRemoteFiles(currentConfig());
+    if (seq !== remoteCheckSeq) return;
+    await onListing(listing);
+  } catch (e) {
+    if (seq !== remoteCheckSeq) return;
+    console.warn(`Could not list the dataset's existing ${REMOTE_PREFIX} contents:`, e);
+    renderRemoteBanner({ kind: "failed" });
+  }
+}
+
 async function refreshRemoteListing(): Promise<void> {
   if (selection.files().length === 0) return;
   // The "Compare with EMBER" toggle turns the whole archive check off (classic staging).
@@ -1386,7 +1333,7 @@ async function refreshRemoteListing(): Promise<void> {
     return;
   }
   const seq = ++remoteCheckSeq;
-  const testCount = readTestRemoteListingCount();
+  const testCount = testOverrides().remoteListingCount;
   if (testCount !== null) {
     const paths = selection
       .files()
@@ -1401,17 +1348,7 @@ async function refreshRemoteListing(): Promise<void> {
     renderRemoteBanner(null);
     return;
   }
-  renderRemoteBanner({ kind: "checking" });
-  try {
-    await ensureFreshOAuth();
-    const listing = await listRemoteFiles(currentConfig());
-    if (seq !== remoteCheckSeq) return;
-    applyRemoteListing(listing);
-  } catch (e) {
-    if (seq !== remoteCheckSeq) return;
-    console.warn(`Could not list the dataset's existing ${REMOTE_PREFIX} contents:`, e);
-    renderRemoteBanner({ kind: "failed" });
-  }
+  await withRemoteListing(seq, applyRemoteListing);
 }
 
 // ---- "Load from EMBER" browse ------------------------------------------------------------
@@ -1419,8 +1356,8 @@ async function refreshRemoteListing(): Promise<void> {
 // files card before any folder is picked, to inform/remind which base folder to select. Rows
 // carry no checkboxes and nothing is uploadable; picking a folder (or Reset) replaces it.
 
-function clearRemoteBrowse(): void {
-  if (!remoteBrowseActive) return;
+/** Takes the listed files off the page: those of the archive, or those of a folder. */
+function clearFileList(): void {
   remoteBrowseActive = false;
   els.fileList.replaceChildren();
   clearSeeAll(els.fileList);
@@ -1434,7 +1371,7 @@ function clearRemoteBrowse(): void {
 
 async function renderRemoteBrowse(listing: Map<string, number>): Promise<void> {
   const seq = remoteCheckSeq;
-  clearRemoteBrowse();
+  clearFileList();
   renderRemoteBanner({ kind: "checking" });
   remoteBrowseActive = true;
   els.fileList.classList.add("browse");
@@ -1446,11 +1383,8 @@ async function renderRemoteBrowse(listing: Map<string, number>): Promise<void> {
     const rel = fullPath.startsWith(REMOTE_PREFIX) ? fullPath.slice(REMOTE_PREFIX.length) : fullPath;
     const segments = rel.split("/").filter(Boolean);
     const name = segments.pop() ?? rel;
-    // Placeholder File objects (no content, shadowed size) — the tree renderer and rows only
-    // ever read name/size, the same trick the mock-upload injection uses.
-    const file = new File([], name);
-    Object.defineProperty(file, "size", { value: size, configurable: true });
-    return { file, relativePath: segments.join("/") };
+    // Placeholders without content: the tree renderer and the rows only ever read name and size.
+    return { file: createMockFile(name, size), relativePath: segments.join("/") };
   }).filter((e) => !isHiddenBrowseDir(e.relativePath));
   if (!(await drawFiles(entries, false, () => seq === remoteCheckSeq))) return;
   let bytes = 0;
@@ -1463,7 +1397,7 @@ async function renderRemoteBrowse(listing: Map<string, number>): Promise<void> {
 async function loadRemoteBrowse(): Promise<void> {
   if (folderPicked()) return; // the folder's diff already tells this story
   const seq = ++remoteCheckSeq;
-  const testCount = readTestRemoteListingCount();
+  const testCount = testOverrides().remoteListingCount;
   if (testCount !== null) {
     // Debug-only companion path: fabricate the archive contents from mock files, so the browse
     // can be previewed without a real dataset — see docs/README.md.
@@ -1480,17 +1414,7 @@ async function loadRemoteBrowse(): Promise<void> {
   if (!isSignedIn() || !cfg.dandisetId) return;
   remoteBrowseActive = true; // the checking banner needs the files card on screen
   updateCardsVisibility();
-  renderRemoteBanner({ kind: "checking" });
-  try {
-    await ensureFreshOAuth();
-    const listing = await listRemoteFiles(currentConfig());
-    if (seq !== remoteCheckSeq) return;
-    await renderRemoteBrowse(listing);
-  } catch (e) {
-    if (seq !== remoteCheckSeq) return;
-    console.warn(`Could not list the dataset's existing ${REMOTE_PREFIX} contents:`, e);
-    renderRemoteBanner({ kind: "failed" });
-  }
+  await withRemoteListing(seq, renderRemoteBrowse);
 }
 
 // How many files to queue (create a row for) per animation frame. Doing
@@ -1517,11 +1441,7 @@ async function drawFiles(
   updateExpandBubble();
 
   const tree = document.createElement("ul");
-  const onDirCheckbox = (dirPath: string, checked: boolean): void => {
-    for (const f of selection.setSubtreeChecked(dirPath, checked)) applyRowAppearance(f);
-    refreshSelectionUI();
-  };
-  const rendered = await renderFileTree(tree, entries, onDirCheckbox, isCurrent);
+  const rendered = await renderFileTree(tree, entries, applySubtreeChecked, isCurrent);
   const drawn: DrawnFile[] = [];
   for (const { file, relativePath } of entries) {
     const { row, path } = queueFileRow(rendered.targets.get(file) ?? tree, file, relativePath, withCheckbox);
@@ -1564,7 +1484,7 @@ async function addFiles(
   // the dropzone still there, it would look as if nothing had happened, and invite another drop.
   const folderBytes = entries.reduce((sum, { file }) => sum + file.size, 0);
   els.folderSummaryName.textContent = folderName || "Selected folder";
-  els.folderSummaryStats.textContent = `${entries.length} file${entries.length === 1 ? "" : "s"}, ${humanSize(folderBytes)}`;
+  els.folderSummaryStats.textContent = `${entries.length} ${plural(entries.length, "file")}, ${humanSize(folderBytes)}`;
   els.folderSummary.hidden = false;
   updateDropzoneVisibility();
   updateCardsVisibility();
@@ -1758,6 +1678,15 @@ async function startUpload(): Promise<void> {
   await reporter.finish();
 }
 
+/** Stops every scan and every transfer. What was noticed about their speed goes with them. */
+function abortAll(): void {
+  for (const controller of activeHashes) controller.abort();
+  for (const controller of activeUploads) controller.abort();
+  slowTransfer.reset();
+  stallWatch.reset();
+  longUploadNote.update(null);
+}
+
 // Clears the uploader back to its just-loaded, no-files state: cancels any in-flight scanning or
 // uploading, drops the queued/hashed file bookkeeping, and hides the panels that only make sense
 // once files are present.
@@ -1768,9 +1697,8 @@ function resetUploader(): void {
   activeReporters.clear();
   resetSeq++; // whatever a running batch still does no longer counts
   isChoosingAgain = false;
-  for (const controller of activeHashes) controller.abort();
-  for (const controller of activeUploads) controller.abort();
-  clearRemoteBrowse();
+  abortAll();
+  clearFileList();
   hashJobs.clear();
   waitingUploads.clear();
   lastHashBytes.clear();
@@ -1780,21 +1708,16 @@ function resetUploader(): void {
   sentTo.clear();
   selection.clear();
   rowByFile.clear();
-  dirEls.clear();
   collapsedByListing = null;
   remoteCheckSeq++; // discard any in-flight listing so it can't apply to the next folder
   sessionStartedAt = null;
-  els.fileList.replaceChildren();
-  clearSeeAll(els.fileList);
   els.folderSummary.hidden = true;
   els.selectionBar.hidden = true;
   els.remoteCheckToggle.checked = true;
   els.ignorePatternInput.value = "";
   renderIgnoreChips();
-  renderRemoteBanner(null);
   els.dropzoneReject.hidden = true;
 
-  addedFiles = 0;
   totalFiles = 0;
   totalBytes = 0;
   hashDoneBytes = 0;
@@ -1804,19 +1727,11 @@ function resetUploader(): void {
   hashedFiles = 0;
   counts = noOutcomes();
 
-  for (const tracker of [hashRate, uploadRate]) {
-    tracker.lastSampleTime = null;
-    tracker.lastSampleBytes = 0;
-    tracker.bytesPerSec = 0;
-    tracker.firstProgressTime = null;
-  }
-  slowTransfer.reset();
+  hashRate = newRateTracker();
+  uploadRate = newRateTracker();
   timeLeftEstimate = createTimeLeftEstimate(FILE_CONCURRENCY);
-  stallWatch.reset();
-  longUploadNote.update(null);
 
   uploadingFiles.clear();
-  els.destRoot.hidden = true;
   els.progressSummary.hidden = true;
   els.expandDepthInput.value = "0";
   updateExpandDepthRange();
@@ -1836,18 +1751,6 @@ function runConnectionCheck(): void {
   })();
 }
 
-// Debug-only escape hatch that previews the scanning/uploading UI against a fake nested batch of
-// files, without touching the network or reading real bytes: "?test&mock_upload=25" queues 25
-// fake files. Returns null (a no-op) unless explicitly parameterized with a positive integer —
-// see docs/README.md.
-function readTestMockUploadCount(): number | null {
-  const params = new URLSearchParams(window.location.search);
-  const raw = params.get("mock_upload");
-  if (!params.has("test") || raw === null) return null;
-  const count = Math.floor(Number(raw) || 0);
-  return count > 0 ? count : null;
-}
-
 const callbackTokens = await handleRedirectCallback().catch((e) => {
   console.warn("OAuth sign-in callback failed:", e);
   return null;
@@ -1859,7 +1762,7 @@ initDropzone(els, (folder) => {
   if (isChoosingAgain) chooseAgain(folder);
   else void addFiles(folder);
 });
-const mockUploadCount = readTestMockUploadCount();
+const { mockUploadCount } = testOverrides();
 if (mockUploadCount !== null) {
   mockMode = true;
   // Nest the fake files under the mock base folder, matching how a real pick keeps the picked
@@ -1871,7 +1774,7 @@ if (mockUploadCount !== null) {
       relativePath: ["mock-dataset", e.relativePath].filter(Boolean).join("/"),
     })),
   });
-} else if (readTestRemoteListingCount() !== null) {
+} else if (testOverrides().remoteListingCount !== null) {
   // "?test&remote_listing=N" with nothing staged auto-opens the read-only "Load from EMBER"
   // browse over N fabricated archive files — see docs/README.md.
   void loadRemoteBrowse();
@@ -1918,14 +1821,8 @@ els.remoteCheckToggle.addEventListener("change", () => {
   forgetRemoteDiff();
   renderRemoteBanner(null);
 });
-els.selectAllBtn.addEventListener("click", () => {
-  for (const f of selection.setSubtreeChecked("", true)) applyRowAppearance(f);
-  refreshSelectionUI();
-});
-els.selectNoneBtn.addEventListener("click", () => {
-  for (const f of selection.setSubtreeChecked("", false)) applyRowAppearance(f);
-  refreshSelectionUI();
-});
+els.selectAllBtn.addEventListener("click", () => applySubtreeChecked("", true));
+els.selectNoneBtn.addEventListener("click", () => applySubtreeChecked("", false));
 els.ignorePatternAddBtn.addEventListener("click", addIgnorePatternFromInput);
 els.ignorePatternInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") {
@@ -1980,8 +1877,7 @@ els.expandDepthInput.addEventListener("input", () => {
 });
 els.uploadAllBtn.addEventListener("click", () => void startUpload());
 els.cancelAllBtn.addEventListener("click", () => {
-  for (const controller of activeHashes) controller.abort();
-  for (const controller of activeUploads) controller.abort();
+  abortAll();
   // These have nothing to abort, so they end here, and the upload queue skips them later.
   for (const [file, row] of waitingUploads) {
     row.setBadge("Cancelled", "warn");
@@ -1991,9 +1887,6 @@ els.cancelAllBtn.addEventListener("click", () => {
     fileStats.get(file)!.status = "cancelled";
   }
   waitingUploads.clear();
-  slowTransfer.reset();
-  stallWatch.reset();
-  longUploadNote.update(null);
 });
 els.resetAllBtn.addEventListener("click", resetUploader);
 els.clearScanCacheBtn.addEventListener("click", () => {

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-// Boots the real src/main.ts with "?test&signed_out&mock_upload=0": the signed_out override
-// forces every auth-dependent render to the signed-out state, and mock_upload=0 is a deliberate
-// no-op (the injection only accepts positive counts). Also exercises the hardwareConcurrency
-// fallback (stubbed to 0 before boot) and the theme toggle's first flip for an OS-dark visitor.
+// Boots the real src/main.ts with "?test&signed_out&num_datasets=2&mock_upload=0": the signed_out
+// override forces every auth-dependent render to the signed-out state, the fake datasets included,
+// and mock_upload=0 is a deliberate no-op (the injection only accepts positive counts). Also
+// exercises the hardwareConcurrency fallback (stubbed to 0 before boot) and the theme toggle's first
+// flip for an OS-dark visitor.
 import "fake-indexeddb/auto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { bootMain, el } from "./helpers/mainHarness";
@@ -15,7 +16,7 @@ beforeAll(async () => {
   // Browsers without the API report undefined/0; the pool size must fall back to its default.
   Object.defineProperty(navigator, "hardwareConcurrency", { value: 0, configurable: true });
   // An OS-level dark preference instead of the default light.
-  await bootMain({ url: "?test&signed_out&mock_upload=0", matchMedia: true });
+  await bootMain({ url: "?test&signed_out&num_datasets=2&mock_upload=0", matchMedia: true });
 });
 
 describe("signed-out override boot", () => {

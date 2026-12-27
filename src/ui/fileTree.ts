@@ -1,5 +1,6 @@
 import { humanSize } from "@brain-bbqs/utils";
 import { buildTree, sumSize, type DroppedFile, type TreeNode } from "../lib/fileTree";
+import { plural } from "../lib/plural";
 
 export const DEFAULT_REVEAL_COUNT = 30;
 
@@ -190,5 +191,5 @@ function updateMoreIndicator(ul: HTMLUListElement, hiddenCount: number): void {
     more.append(label, seeAll);
     ul.append(more);
   }
-  more.querySelector(".more-files-label")!.textContent = `… ${hiddenCount} more file${hiddenCount === 1 ? "" : "s"}`;
+  more.querySelector(".more-files-label")!.textContent = `… ${hiddenCount} more ${plural(hiddenCount, "file")}`;
 }

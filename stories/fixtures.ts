@@ -2,17 +2,11 @@
 // random generator, everything here is fixed so stories render identically on every visit (and
 // in visual snapshots).
 import type { DroppedFile } from "../src/lib/fileTree";
+import { createMockFile } from "../src/lib/mockUpload";
 
 const KB = 1024;
 const MB = 1024 * KB;
 const GB = 1024 * MB;
-
-/** Fake `File` reporting `size` bytes without allocating content (same trick as mockUpload.ts). */
-export function makeMockFile(name: string, size: number): File {
-  const file = new File([], name);
-  Object.defineProperty(file, "size", { value: size, configurable: true });
-  return file;
-}
 
 /** Name of the base folder the user is imagined to have picked. */
 export const FIXTURE_FOLDER_NAME = "smith-lab-foraging-2025";
@@ -39,7 +33,7 @@ const LOCAL_SPEC: [string, string, number][] = [
 /** The contents of the picked base folder, as the dropzone would hand them over. */
 export function localFolderFixture(): DroppedFile[] {
   return LOCAL_SPEC.map(([relativePath, name, size]) => ({
-    file: makeMockFile(name, size),
+    file: createMockFile(name, size),
     relativePath,
   }));
 }
