@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.25
+
+#### 🐛 Bug Fix
+
+- Kept the sign-in alive during an upload, so files no longer fail when a batch takes longer than a sign-in lasts ([#128](https://github.com/brain-bbqs/bbqs-uploader/pull/128))
+- Signing out now ends the sign-in on the archive completely, and in every open tab of the page ([#128](https://github.com/brain-bbqs/bbqs-uploader/pull/128))
+- Fixed files being uploaded after a "Cancel", "Reset" or "Change folder" that came right after the click on "Upload" ([#128](https://github.com/brain-bbqs/bbqs-uploader/pull/128))
+
 ## 1.3.24
 
 #### 🚀 Enhancement

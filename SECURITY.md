@@ -152,13 +152,28 @@ the OAuth migration made #16's alert moot; it's the same sink, just renamed.
   `bbqs-uploader.oauth-pkce.v1` only between the redirect out to the archive
   and the redirect back.
 
-- Access tokens use `django-oauth-toolkit`'s unconfigured default lifetime
-  (~10 hours on the EMBER archive, per its settings). `ensureFreshOAuth()` in
-  `src/main.ts` refreshes the access token automatically (60s before expiry)
-  on every connection check and upload, using the `refresh_token` — so in
-  practice a signed-in user isn't prompted to re-authenticate every 10 hours,
-  only when the refresh token itself is invalidated, the user explicitly
-  signs out (which revokes it via `/oauth/revoke_token/`), or stored settings
-  are cleared. `ensureFreshOAuth()` also runs before each transfer report
-  while an upload is going. A sign-out during a refresh wins: the new tokens
-  are neither stored nor used, but they are not revoked either.
+- An access token lasts as long as the archive's token response says
+  (`expires_in`; its source sets one day). `createCurrentToken()` in
+  `src/lib/session.ts` renews it with the `refresh_token`, 60s before it
+  expires, on every connection check and on every archive request of an upload
+  and of its transfer reports; those requests also renew it when the archive
+  refuses it. So a batch can outlast an access token, and a signed-in user is
+  prompted to sign in again only when the refresh token itself is invalid, the
+  user explicitly signed out, or stored settings were cleared.
+
+- A sign-out revokes the refresh token via `/oauth/revoke_token/`, which ends
+  the access token too. Revoking only the access token would leave the refresh
+  token usable on the `django-oauth-toolkit` version the archive pins (3.2.0).
+  It is best effort: without a connection nothing is revoked.
+
+- Each refresh token works once, and using it also ends the access token that
+  came with it (`ROTATE_REFRESH_TOKEN`, on by default). So renewals never run
+  side by side in one tab, a tab whose refresh token was already used by
+  another one takes over the tokens that tab stored, and tokens are written
+  only at a sign-in, a renewal or a sign-out: saving the picked dataset keeps
+  the stored ones.
+
+- A sign-out in any tab signs out the other ones as well, through the browser's
+  `storage` event, and their running uploads stop at the next archive request.
+  A sign-out during a renewal wins too: the new tokens are neither stored nor
+  used, but they are not revoked either.

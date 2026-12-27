@@ -1,7 +1,8 @@
 import { bytesPerSecToMBps } from "@brain-bbqs/utils";
-import { combineDigests, type ArchiveConfig } from "@brain-bbqs/ember-client";
+import { combineDigests } from "@brain-bbqs/ember-client";
 import type { UploadOutcome } from "../ui/processFile";
 import { planParts, hashPart } from "./etag";
+import type { SessionConfig } from "./session";
 import { uploadBlob, findExistingAsset, createOrReplaceAsset } from "./upload-pipeline";
 
 // The shape below must stay in sync with public/schemas/transfer-report.v1.schema.json, kept
@@ -90,7 +91,7 @@ export interface TransferReport {
  * (DANDI's own asset listing already covers that).
  */
 export async function uploadTransferReport(
-  cfg: ArchiveConfig,
+  cfg: SessionConfig,
   report: TransferReport,
   batchStartedAt: string,
 ): Promise<void> {

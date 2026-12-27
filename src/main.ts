@@ -20,6 +20,7 @@ import {
   type FilePart,
   type IncomingDandiset,
   type OAuthTokenSet,
+  type StoredArchiveSettings,
 } from "@brain-bbqs/ember-client";
 import { getElements } from "./ui/elements";
 import { initDropzone, type AcceptedFolder } from "./ui/dropzone";
@@ -57,8 +58,9 @@ import {
   type SlowTransfer,
   type TransferSide,
 } from "./lib/slow-transfer";
-import { settingsStore, THEME_KEY } from "./lib/settings";
-import { startLogin, handleRedirectCallback, ensureFreshToken, revokeToken } from "./lib/oauth";
+import { createCurrentToken, type SessionConfig } from "./lib/session";
+import { settingsStore, STORAGE_KEY, THEME_KEY } from "./lib/settings";
+import { startLogin, handleRedirectCallback, revokeToken } from "./lib/oauth";
 import { generateMockDroppedFiles, mockPhaseDurationMs, simulateProgress } from "./lib/mockUpload";
 import type { FileRow } from "./ui/fileRow";
 import changelog from "../CHANGELOG.md?raw";
@@ -746,12 +748,23 @@ function loadSettings(): void {
   }
 }
 
+// Keeps the sign-in that is stored, which another tab may have renewed or ended since this one read it.
 function saveSettings(): void {
+  const stored = settingsStore.load();
+  storeSettings(stored ? stored.oauth : (oauthTokens ?? undefined));
+}
+
+function saveSignIn(tokens: OAuthTokenSet | null): void {
+  oauthTokens = tokens;
+  storeSettings(tokens ?? undefined);
+}
+
+function storeSettings(oauth: OAuthTokenSet | undefined): void {
   settingsStore.save({
     // Falls back to the remembered id while the picker is empty (signed out, loading, failed
     // fetch) so clearing the <select> never wipes the dataset to restore on the next sign-in.
     dandisetId: els.dandisetId.value.trim() || storedDandisetId,
-    oauth: oauthTokens ?? undefined,
+    oauth,
   });
 }
 
@@ -809,18 +822,20 @@ function renderAuthUI(): void {
   updateCardsVisibility();
 }
 
+// "?test&signed_out" must not spend the real sign-in's refresh token either.
+const currentToken = createCurrentToken({
+  get: () => (forceSignedOut ? null : oauthTokens),
+  set: saveSignIn,
+  getStored() {
+    const stored = settingsStore.load();
+    return stored ? (stored.oauth ?? null) : undefined;
+  },
+});
+
 // Refreshes the OAuth access token first if it's near expiry, so the config used for the request
-// that follows always carries a live token instead of one that's about to be rejected. Does
-// nothing under "?test&signed_out", which must not spend the real sign-in's refresh token.
+// that follows always carries a live token instead of one that's about to be rejected.
 async function ensureFreshOAuth(): Promise<void> {
-  if (!oauthTokens || forceSignedOut) return;
-  const fresh = await ensureFreshToken(oauthTokens).catch(() => oauthTokens!);
-  // Transfer reports come here on a timer, so a sign-out can fall into the wait: it stands.
-  if (!isSignedIn()) return;
-  if (fresh !== oauthTokens) {
-    oauthTokens = fresh;
-    saveSettings();
-  }
+  await currentToken();
 }
 
 // The dataset picker has three mutually exclusive views: a plain-text status message (signed
@@ -1483,13 +1498,12 @@ function buildTransferReport(dandisetId: string, startedAt: string): TransferRep
 // false when the report was skipped: a mock or frozen batch is only a preview, which must not leave
 // anything in a real dataset, and the archive would refuse the report of someone who is signed out.
 async function sendTransferReport(
-  batchCfg: ArchiveConfig,
+  batchCfg: SessionConfig,
   report: TransferReport,
   batchStartedAt: string,
 ): Promise<boolean> {
   if (mockMode || freezeScan) return false;
-  await ensureFreshOAuth();
-  const cfg = { ...batchCfg, accessToken: currentConfig().accessToken };
+  const cfg = { ...batchCfg, accessToken: await currentToken() };
   if (configProblems(cfg).length) return false;
   await uploadTransferReport(cfg, report, batchStartedAt);
   return true;
@@ -1499,7 +1513,6 @@ async function startUpload(): Promise<void> {
   // The upload button is disabled while any gate blocks the batch (see updateUploadGate), so
   // this only matters if startUpload is somehow triggered anyway.
   if (uploadBlocked()) return;
-  await ensureFreshOAuth();
   const selectedBatch = selection.consumeSelected();
   if (!selectedBatch.length) return;
   const batchStartedAt = new Date().toISOString();
@@ -1533,7 +1546,8 @@ async function startUpload(): Promise<void> {
   refreshSelectionUI();
   updateCancelAllVisibility();
   updateProgressSummary();
-  const cfg = currentConfig();
+  // A batch can outlast the access token, so each of its requests asks for the one to use.
+  const cfg: SessionConfig = { ...currentConfig(), currentToken };
   const seq = resetSeq;
   const reporter = startBatchReporter({
     progress: () => [totalFiles, hashDoneBytes, hashedFiles, uploadDoneBytes, settledFiles()].join("/"),
@@ -1701,10 +1715,7 @@ const callbackTokens = await handleRedirectCallback().catch((e) => {
   return null;
 });
 loadSettings();
-if (callbackTokens) {
-  oauthTokens = callbackTokens;
-  saveSettings();
-}
+if (callbackTokens) saveSignIn(callbackTokens);
 renderAuthUI();
 initDropzone(els, (folder) => {
   void addFiles(folder);
@@ -1777,13 +1788,27 @@ els.configForm.addEventListener("submit", (e) => e.preventDefault());
 bindAccountMenu(els, {
   onSignIn: () => void startLogin(),
   onSignOut: () => {
-    const tokens = oauthTokens;
-    oauthTokens = null;
-    saveSettings();
+    // Another tab may have renewed this sign-in, or stored one of its own, so both are ended.
+    const stored = settingsStore.load()?.oauth;
+    const own = oauthTokens;
+    saveSignIn(null);
     renderAuthUI();
-    if (tokens) void revokeToken(tokens);
+    if (own) void revokeToken(own);
+    if (stored && stored.accessToken !== own?.accessToken) void revokeToken(stored);
     void refreshDandisetOptions();
   },
+});
+// Another tab signed out, so this one is signed out too. Otherwise its uploads could go on under an
+// account that signs in there next.
+window.addEventListener("storage", ({ key, newValue }) => {
+  if (key !== STORAGE_KEY || !newValue || !oauthTokens) return;
+  if ((JSON.parse(newValue) as StoredArchiveSettings).oauth) return;
+  // Late news: this sign-in was stored after that sign-out.
+  if (settingsStore.load()?.oauth?.accessToken === oauthTokens.accessToken) return;
+  void revokeToken(oauthTokens);
+  oauthTokens = null;
+  renderAuthUI();
+  void refreshDandisetOptions();
 });
 void refreshDandisetOptions();
 // A range input fires "input" continuously while dragging (many events per second).
