@@ -21,6 +21,7 @@ const HOUR = 3600_000;
 const LIFETIME = 10 * HOUR;
 
 let valid = "at-1";
+let validUntil = Date.now() + LIFETIME;
 let issued = 1;
 /** The archive's answers to requests that carried a token, as "METHOD path token". */
 let accepted: string[] = [];
@@ -44,15 +45,17 @@ async function fakeFetch(input: string | URL | Request, init: RequestInit = {}):
     if (used !== `rt-${issued}`) return Response.json({ error: "invalid_grant" }, { status: 400 });
     issued++;
     valid = `at-${issued}`;
+    validUntil = Date.now() + LIFETIME;
     return Response.json({ access_token: valid, refresh_token: `rt-${issued}`, expires_in: LIFETIME / 1000 });
   }
   if (url.hostname === "s3.example.org") return new Response("");
   const token = new Headers(init.headers).get("Authorization")?.replace("Bearer ", "");
   const path = url.pathname.replace(/^\/api/, "");
   if (!token) return Response.json({});
-  (token === valid ? accepted : refused).push(`${init.method ?? "GET"} ${path} ${token}`);
-  return Response.json(token === valid ? answer(init.method ?? "GET", path) : {}, {
-    status: token === valid ? 200 : 401,
+  const isValid = token === valid && Date.now() < validUntil;
+  (isValid ? accepted : refused).push(`${init.method ?? "GET"} ${path} ${token}`);
+  return Response.json(isValid ? answer(init.method ?? "GET", path) : {}, {
+    status: isValid ? 200 : 401,
   });
 }
 
