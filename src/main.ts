@@ -1318,14 +1318,14 @@ function buildTransferReport(dandisetId: string, startedAt: string): TransferRep
 
 // Sends a batch's report to the dataset the batch started with, whichever one is picked by now, but
 // with a current access token: a long batch can outlive the token it started with. Resolves to
-// false when the report was skipped: mock mode never touches the network, and the archive would
-// refuse the report of someone who is signed out.
+// false when the report was skipped: a mock or frozen batch is only a preview, which must not leave
+// anything in a real dataset, and the archive would refuse the report of someone who is signed out.
 async function sendTransferReport(
   batchCfg: ArchiveConfig,
   report: TransferReport,
   batchStartedAt: string,
 ): Promise<boolean> {
-  if (mockMode) return false;
+  if (mockMode || freezeScan) return false;
   await ensureFreshOAuth();
   const cfg = { ...batchCfg, accessToken: currentConfig().accessToken };
   if (configProblems(cfg).length) return false;

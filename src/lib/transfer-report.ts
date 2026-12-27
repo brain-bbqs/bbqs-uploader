@@ -93,7 +93,6 @@ export async function uploadTransferReport(
   cfg: ArchiveConfig,
   report: TransferReport,
   batchStartedAt: string,
-  signal?: AbortSignal,
 ): Promise<void> {
   const path = reportPath(batchStartedAt);
   const file = new File([JSON.stringify(report, null, 2)], path.split("/").pop()!, {
@@ -107,6 +106,6 @@ export async function uploadTransferReport(
   const etag = combineDigests(partDigests, parts.length);
 
   const existing = await findExistingAsset(cfg, path);
-  const { blobId } = await uploadBlob(cfg, file, etag, parts, () => {}, signal);
+  const { blobId } = await uploadBlob(cfg, file, etag, parts, () => {});
   await createOrReplaceAsset(cfg, path, blobId, existing?.asset_id ?? null, file.type);
 }

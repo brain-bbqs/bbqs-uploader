@@ -84,12 +84,6 @@ describe("uploadTransferReport", () => {
       "application/json",
     );
   });
-
-  it("threads the abort signal through to the blob upload", async () => {
-    const controller = new AbortController();
-    await uploadTransferReport(cfg, makeReport(), BATCH_STARTED_AT, controller.signal);
-    expect(uploadBlobMock.mock.calls[0][5]).toBe(controller.signal);
-  });
 });
 
 describe("phaseStats", () => {
