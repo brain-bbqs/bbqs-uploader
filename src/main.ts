@@ -53,6 +53,7 @@ import {
 import {
   createSlowTransferMonitor,
   slowTransferMessage,
+  type PhaseProgress,
   type SlowTransfer,
   type TransferSide,
 } from "./lib/slow-transfer";
@@ -275,8 +276,8 @@ function readTestSlowTransferOverride(): SlowTransfer | null {
 const slowTransferPreview = readTestSlowTransferOverride();
 
 // Debug-only escape hatches for the two messages about long uploads. "?test&mock_upload=N&long_upload"
-// shows the note with a made-up time left, as "slow_transfer" does too, since the slow hint never
-// comes without it. "?test&mock_upload=N&stalled_upload" keeps the mock uploads at 0% and shows the
+// shows the note with a made-up time left, as "slow_transfer" does too, since a slow upload usually
+// has both. "?test&mock_upload=N&stalled_upload" keeps the mock uploads at 0% and shows the
 // stall at once. No effect on a real upload; see docs/README.md.
 function hasTestFlag(name: string): boolean {
   const params = new URLSearchParams(window.location.search);
@@ -435,13 +436,16 @@ function reportUploadBytes(file: File, bytesDone: number): void {
   // Same whole-byte rounding as reportHashBytes, and for the same reason.
   const rounded = Math.round(bytesDone);
   const prev = lastUploadBytes.get(file) ?? 0;
-  uploadDoneBytes += rounded - prev;
   // A file gets to its full size by a credit: it failed, the archive already has its content, or the
   // archive has checked what was sent (progress stops at 99.9% until then). Other parts of a failed
-  // file may still report after that. None of these steps says how fast the transfer is.
-  if (rounded < file.size && prev < file.size) {
-    slowTransfer.addBytes(performance.now(), "network", rounded - prev, file.size);
-    if (rounded > prev) stallWatch.sent();
+  // file may still report after that, which must not turn the rest of it into work that is left.
+  if (lastUploadBytes.has(file) && prev === file.size) return;
+  uploadDoneBytes += rounded - prev;
+  // The credit says nothing about how fast the transfer is.
+  if (rounded < file.size) {
+    const now = performance.now();
+    slowTransfer.addBytes(now, "network", rounded - prev, file.size);
+    if (rounded > prev) stallWatch.sent(now);
   }
   lastUploadBytes.set(file, rounded);
   scheduleProgressUpdate();
@@ -557,7 +561,8 @@ function updateProgressSummary(): void {
   renderTransferHint(stalled ? STALLED_UPLOAD_MESSAGE : slow && slowTransferMessage(slow));
   // The tips are about speed, which is not what a stalled upload lacks.
   els.slowTransferBtn.hidden = stalled;
-  renderLongUploadNote(longUploadNote.update(stalled ? null : currentTimeLeft()));
+  const note = longUploadNote.update(currentTimeLeft());
+  renderLongUploadNote(stalled ? null : note);
 }
 
 function isUploadStalled(): boolean {
@@ -574,19 +579,26 @@ function hasPartsToSend(file: File): boolean {
 
 function currentTimeLeft(): TimeLeft | null {
   if (mockMode && longUploadPreview) {
-    if (uploadingFiles.size > 0) return { seconds: PREVIEW_SECONDS_LEFT, atLeast: false };
-    return activeHashes.size > 0 ? { seconds: PREVIEW_SECONDS_LEFT, atLeast: true } : null;
+    const uploading = uploadingFiles.size > 0;
+    return uploading || activeHashes.size > 0 ? { seconds: PREVIEW_SECONDS_LEFT, isMinimum: !uploading } : null;
   }
-  return batchTimeLeft(slowTransfer.secondsLeft("drive"), slowTransfer.secondsLeft("network"));
+  const { drive, network } = phaseProgress();
+  if (network.status === "over" || network.bytesLeft <= 0) return null;
+  return batchTimeLeft(drive.status !== "over", slowTransfer.secondsLeft("drive"), slowTransfer.secondsLeft("network"));
 }
 
 function currentSlowTransfer(): SlowTransfer | null {
+  if (mockMode && slowTransferPreview) {
+    const running = slowTransferPreview.side === "drive" ? activeHashes : uploadingFiles;
+    return running.size > 0 ? slowTransferPreview : null;
+  }
+  return slowTransfer.check(performance.now(), phaseProgress());
+}
+
+function phaseProgress(): Record<TransferSide, PhaseProgress> {
   const scanning = activeHashes.size > 0;
   const uploading = uploadingFiles.size > 0;
-  if (mockMode && slowTransferPreview) {
-    return (slowTransferPreview.side === "drive" ? scanning : uploading) ? slowTransferPreview : null;
-  }
-  return slowTransfer.check(performance.now(), {
+  return {
     drive: {
       status: scanning ? "running" : "over",
       bytesLeft: totalBytes - hashDoneBytes - hashBytesGivenUp,
@@ -597,7 +609,7 @@ function currentSlowTransfer(): SlowTransfer | null {
       status: uploading ? "running" : scanning || uploadBatchActive ? "waiting" : "over",
       bytesLeft: totalBytes - uploadDoneBytes - uploadBytesGivenUp,
     },
-  });
+  };
 }
 
 function renderTransferHint(message: string | null): void {
@@ -1589,6 +1601,7 @@ function resetUploader(): void {
   }
   slowTransfer.reset();
   stallWatch.reset();
+  longUploadNote.update(null);
 
   uploadBatchActive = false;
   uploadingFiles.clear();
@@ -1738,6 +1751,7 @@ els.cancelAllBtn.addEventListener("click", () => {
   for (const controller of activeUploads) controller.abort();
   slowTransfer.reset();
   stallWatch.reset();
+  longUploadNote.update(null);
 });
 els.resetAllBtn.addEventListener("click", resetUploader);
 els.clearScanCacheBtn.addEventListener("click", () => {

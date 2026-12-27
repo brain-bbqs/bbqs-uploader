@@ -19,8 +19,11 @@ const FILE_SIZE = 1_000_000 * MB;
 const KEEP_AWAKE = "Keep this tab open and your computer awake.";
 const STALLED = "Nothing has been sent for more than 2 minutes.";
 
-let scan: { onProgress: (fraction: number, wasRead: boolean) => void; resolve: (etag: string) => void };
-let upload: { onProgress: (bytesDone: number) => void; finish: (outcome: UploadOutcome) => void };
+// How to move the scans and the uploads of the running batch along, each in the order they started.
+let scans: { onProgress: (fraction: number, wasRead: boolean) => void; resolve: (etag: string) => void }[] = [];
+let uploads: { onProgress: (bytesDone: number) => void; finish: (outcome: UploadOutcome) => void }[] = [];
+// The real upload can be waiting to try a part again, and notices a Cancel only after that.
+let abortTakesMs = 0;
 
 const note = () => (el("long-upload-note").hidden ? null : el("long-upload-note").textContent);
 const hint = () => (el("slow-transfer-hint").hidden ? null : el("slow-transfer-text").textContent);
@@ -36,29 +39,47 @@ async function runAt(bytesPerSec: number, seconds: number, from: number, report:
   return bytesDone;
 }
 
-async function startUploading(): Promise<void> {
-  pickFolder([fakeFolderFile("video.bin", "base/video.bin", FILE_SIZE)]);
+async function startUploading(...sizes: number[]): Promise<void> {
+  scans = [];
+  uploads = [];
+  pickFolder(sizes.map((size, i) => fakeFolderFile(`video-${i}.bin`, `base/video-${i}.bin`, size)));
   await flushMicrotasks();
   el("upload-all-btn").click();
   await flushMicrotasks();
 }
 
-async function finishScan(): Promise<void> {
-  scan.resolve("etag");
+async function finishScan(index = 0): Promise<void> {
+  scans[index].resolve("etag");
   await flushMicrotasks();
 }
 
+async function reset(): Promise<void> {
+  el("reset-all-btn").click();
+  await flushMicrotasks();
+}
+
+const uploaded = (bytesDone: number) => uploads[0].onProgress(bytesDone);
+
 beforeAll(async () => {
+  Object.defineProperty(navigator, "hardwareConcurrency", { value: 2, configurable: true });
   vi.mocked(createHashPool).mockReturnValue({
-    hash: (_file, _parts, onProgress) => new Promise<string>((resolve) => (scan = { onProgress, resolve })),
+    hash: (_file, _parts, onProgress, signal) =>
+      new Promise<string>((resolve, reject) => {
+        scans.push({ onProgress, resolve });
+        signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+      }),
   });
   vi.mocked(uploadFile).mockImplementation(async (_row, _file, _path, _cfg, activeUploads, job, onProgress) => {
-    await job.promise;
+    try {
+      await job.promise;
+    } catch {
+      return "cancelled";
+    }
     const controller = new AbortController();
     activeUploads.add(controller);
     return new Promise<UploadOutcome>((resolve) => {
-      upload = { onProgress: onProgress!, finish: resolve };
-      controller.signal.addEventListener("abort", () => resolve("cancelled"));
+      uploads.push({ onProgress: onProgress!, finish: resolve });
+      controller.signal.addEventListener("abort", () => setTimeout(() => resolve("cancelled"), abortTakesMs));
     });
   });
   await bootMain();
@@ -70,16 +91,22 @@ afterAll(() => {
 });
 
 it("gives the least time left during the scan, and an estimate during the upload", async () => {
-  await startUploading();
-  const scanned = (bytesDone: number) => scan.onProgress(bytesDone / FILE_SIZE, true);
-  const bytesDone = await runAt(100 * MB, 55, 0, scanned);
+  await startUploading(FILE_SIZE);
+  const scanned = (bytesDone: number) => scans[0].onProgress(bytesDone / FILE_SIZE, true);
+  let bytesDone = await runAt(100 * MB, 55, 0, scanned);
   expect(note()).toBeNull();
-  await runAt(100 * MB, 10, bytesDone, scanned);
-  expect(note()).toBe(`At least 3 hours left. ${KEEP_AWAKE}`);
+  bytesDone = await runAt(100 * MB, 10, bytesDone, scanned);
+  expect(note()).toBe(`At least 2 hours left. ${KEEP_AWAKE}`);
   expect(hint()).toBeNull();
 
+  // Hours of upload follow the last minutes of the scan, and the first of them has no estimate yet.
+  await runAt(12_000 * MB, 60, bytesDone, scanned);
+  expect(note()).toBe(KEEP_AWAKE);
   await finishScan();
-  await runAt(20 * MB, 65, 0, (done) => upload.onProgress(done));
+  await runAt(20 * MB, 30, 0, uploaded);
+  expect(note()).toBe(KEEP_AWAKE);
+
+  await runAt(20 * MB, 35, 20 * MB * 30, uploaded);
   expect(note()).toBe(`About 14 hours left. ${KEEP_AWAKE}`);
   expect(hint()).toBeNull();
 });
@@ -93,44 +120,111 @@ it("says so when nothing is sent, instead of the note, until something is", asyn
   expect(el("slow-transfer-btn").hidden).toBe(true);
 
   // A part that starts over takes back what it sent, which sends nothing.
-  upload.onProgress(1000 * MB);
+  uploaded(1000 * MB);
   await vi.advanceTimersByTimeAsync(1000);
   expect(hint()).toContain(STALLED);
 
-  await runAt(20 * MB, 2, 1000 * MB, (done) => upload.onProgress(done));
+  await runAt(20 * MB, 2, 1000 * MB, uploaded);
   expect(hint()).toBeNull();
   expect(note()).toContain(KEEP_AWAKE);
 });
 
 it("keeps both to itself while the archive checks a file, and after a file failed", async () => {
-  upload.onProgress(FILE_SIZE * 0.999);
+  uploaded(FILE_SIZE * 0.999);
   await vi.advanceTimersByTimeAsync(600_000);
   expect(hint()).toBeNull();
   expect(note()).toBeNull();
 
-  upload.onProgress(FILE_SIZE);
-  upload.finish("error");
+  uploaded(FILE_SIZE);
+  uploads[0].finish("error");
   await flushMicrotasks();
   // Another part of the file that was still on its way.
-  upload.onProgress(FILE_SIZE / 2);
+  uploaded(FILE_SIZE / 2);
   await vi.advanceTimersByTimeAsync(600_000);
   expect(hint()).toBeNull();
   expect(note()).toBeNull();
+  expect(el("progress-upload-pct").textContent).toBe("100%");
+  await reset();
 });
 
-it("clears the stall message on Cancel", async () => {
-  el("reset-all-btn").click();
-  await startUploading();
+it("goes by the scan alone while that runs, not by the speed of the small files sent meanwhile", async () => {
+  await startUploading(100 * MB, FILE_SIZE);
+  await finishScan(0);
+  let sent = 0;
+  await runAt(100 * MB, 65, 0, (bytesDone) => {
+    scans[1].onProgress(bytesDone / FILE_SIZE, true);
+    uploaded((sent += MB));
+  });
+  // The upload's own speed would give more than 11 days.
+  expect(note()).toBe(`At least 2 hours left. ${KEEP_AWAKE}`);
+  await reset();
+});
+
+it("does not count what a failed file never sent as work that is left", async () => {
+  await startUploading(FILE_SIZE, 200_000 * MB);
+  await finishScan(0);
+  await finishScan(1);
+  await runAt(20 * MB, 65, 0, (bytesDone) => uploads[1].onProgress(bytesDone));
+  expect(note()).toBe(`About 17 hours left. ${KEEP_AWAKE}`);
+
+  uploaded(100 * MB);
+  uploaded(FILE_SIZE);
+  uploads[0].finish("error");
+  await flushMicrotasks();
+  uploaded(200 * MB);
+  await runAt(20 * MB, 5, 20 * MB * 65, (bytesDone) => uploads[1].onProgress(bytesDone));
+  expect(note()).toBe(`About 3 hours left. ${KEEP_AWAKE}`);
+  await reset();
+});
+
+it("replaces the slow hint while a slow upload is stalled, and brings it back after", async () => {
+  await startUploading(FILE_SIZE);
+  await finishScan();
+  const sent = await runAt(4 * MB, 65, 0, uploaded);
+  expect(hint()).toContain("Your upload is running at about");
+  expect(el("slow-transfer-btn").hidden).toBe(false);
+
+  await vi.advanceTimersByTimeAsync(121_000);
+  expect(hint()).toContain(STALLED);
+  expect(el("slow-transfer-btn").hidden).toBe(true);
+  expect(note()).toBeNull();
+
+  await runAt(4 * MB, 2, sent, uploaded);
+  expect(hint()).toContain("Your upload is running at about");
+  expect(el("slow-transfer-btn").hidden).toBe(false);
+  expect(note()).toContain(KEEP_AWAKE);
+  await reset();
+});
+
+it("clears the stall message on Cancel, also when the upload takes a moment to stop", async () => {
+  abortTakesMs = 3000;
+  await startUploading(FILE_SIZE);
   await finishScan();
   // Waiting for the archive's answer before the first part is no stall.
   await vi.advanceTimersByTimeAsync(300_000);
   expect(hint()).toBeNull();
 
-  upload.onProgress(5 * MB);
+  uploaded(5 * MB);
   await vi.advanceTimersByTimeAsync(121_000);
   expect(hint()).toContain(STALLED);
   el("cancel-all-btn").click();
-  await flushMicrotasks();
-  await vi.advanceTimersByTimeAsync(1000);
-  expect(hint()).toBeNull();
+  for (let step = 0; step < 8; step++) {
+    await vi.advanceTimersByTimeAsync(500);
+    expect(hint()).toBeNull();
+  }
+  expect(el("progress-footer-left").textContent).toBe("1 cancelled");
+  await reset();
+});
+
+it("clears the note on Cancel, also when the upload takes a moment to stop", async () => {
+  await startUploading(FILE_SIZE);
+  await finishScan();
+  await runAt(20 * MB, 65, 0, uploaded);
+  expect(note()).toContain(KEEP_AWAKE);
+  el("cancel-all-btn").click();
+  for (let step = 0; step < 8; step++) {
+    await vi.advanceTimersByTimeAsync(500);
+    expect(note()).toBeNull();
+  }
+  expect(el("progress-footer-left").textContent).toBe("1 cancelled");
 });

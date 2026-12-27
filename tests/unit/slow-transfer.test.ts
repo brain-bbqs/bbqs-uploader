@@ -438,4 +438,26 @@ describe("secondsLeft", () => {
     monitor.check(601_000, { drive: over, network: over });
     expect(monitor.secondsLeft("network")).toBeNull();
   });
+
+  it("goes by all that was moved, not by the small files of the last minute", () => {
+    const monitor = createSlowTransferMonitor();
+    const sendFor = (from: number, to: number, bytesPerSec: number) => {
+      for (let second = from + 1; second <= to; second++) {
+        monitor.addBytes(second * 1000, "network", bytesPerSec, 1000e9);
+        monitor.check(second * 1000, { drive: over, network: { status: "running", bytesLeft: 1000e9 } });
+      }
+    };
+    monitor.check(0, { drive: over, network: { status: "running", bytesLeft: 1000e9 } });
+    sendFor(0, 600, 50e6);
+    expect(monitor.secondsLeft("network")).toBeCloseTo(20_000);
+    // The last minute alone would give 1,000,000 seconds.
+    sendFor(600, 660, 1e6);
+    expect(monitor.secondsLeft("network")).toBeCloseTo(1000e9 / ((600 * 50e6 + 60 * 1e6) / 660));
+    // A lasting change does count.
+    sendFor(660, 6600, 1e6);
+    expect(monitor.secondsLeft("network")).toBeGreaterThan(150_000);
+
+    monitor.reset();
+    expect(monitor.secondsLeft("network")).toBeNull();
+  });
 });

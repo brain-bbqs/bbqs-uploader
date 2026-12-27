@@ -106,6 +106,7 @@ function slowTransfer(): UploadState {
         <span>${slowTransferMessage(slow)}</span>
         <button type="button" class="mini-btn">See tips</button>
       </div>
+      <p class="long-upload-note">About 8 hours left. Keep this tab open and your computer awake.</p>
     `,
   };
 }

@@ -15,12 +15,14 @@ export const LONG_UPLOAD = {
 const HOUR = 60 * 60;
 const DAY = 24 * HOUR;
 
+const KEEP_AWAKE = "Keep this tab open and your computer awake.";
+
 export const STALLED_UPLOAD_MESSAGE =
   "Nothing has been sent for more than 2 minutes. Check your connection, and the drive your files are on.";
 
 export interface StallWatch {
-  /** Something was sent. */
-  sent(): void;
+  /** Something was sent at `now`. */
+  sent(now: number): void;
   /** Whether the upload is stalled at `now`; `sending` is whether a file still has parts to send. */
   check(now: number, sending: boolean): boolean;
   reset(): void;
@@ -30,7 +32,9 @@ export function createStallWatch(): StallWatch {
   let checkedAt: number | null = null;
   let silentMs = 0;
   return {
-    sent() {
+    sent(now) {
+      // Or the next check, which in a hidden tab can be a minute away, would count the time before.
+      checkedAt = now;
       silentMs = 0;
     },
     check(now, sending) {
@@ -49,15 +53,16 @@ export function createStallWatch(): StallWatch {
 
 export interface TimeLeft {
   seconds: number;
-  /** While nothing has been sent yet, only the rest of the scan is known, and the upload adds to it. */
-  atLeast: boolean;
+  /** Whether it can only be longer than that. */
+  isMinimum: boolean;
 }
 
-/** The time until a batch is done, from the time left in each phase, null where it is not known. The
- *  scan and the upload run side by side, so the longer one counts. */
-export function batchTimeLeft(scanSeconds: number | null, uploadSeconds: number | null): TimeLeft | null {
-  if (uploadSeconds !== null) return { seconds: Math.max(scanSeconds ?? 0, uploadSeconds), atLeast: false };
-  return scanSeconds === null ? null : { seconds: scanSeconds, atLeast: true };
+/** The time until a batch that still has something to send is done, from the time left in each phase,
+ *  null where it is not known. While the scan runs, only its own time counts: the small files are
+ *  sent first, and their speed says nothing about the large ones. */
+export function batchTimeLeft(scanning: boolean, scanSeconds: number | null, uploadSeconds: number | null): TimeLeft {
+  const seconds = scanning ? scanSeconds : uploadSeconds;
+  return { seconds: seconds ?? 0, isMinimum: scanning || seconds === null };
 }
 
 export interface LongUploadNote {
@@ -66,23 +71,38 @@ export interface LongUploadNote {
 }
 
 export function createLongUploadNote(): LongUploadNote {
-  let stated: { count: number; unit: number; atLeast: boolean } | null = null;
+  let stated: { count: number; unit: number; isMinimum: boolean } | null = null;
+
+  // Restated only when it is clearly off, or it would jump back and forth between two numbers. A
+  // minimum is off as soon as less than that is left.
+  function isStillRight({ seconds, isMinimum }: TimeLeft): boolean {
+    if (!stated || stated.isMinimum !== isMinimum) return false;
+    const difference = seconds / stated.unit - stated.count;
+    return isMinimum ? difference >= 0 && difference <= 1.25 : Math.abs(difference) <= 0.75;
+  }
+
+  /** Whether hours are left. A minimum says nothing against it once the note is shown. */
+  function isLong({ seconds, isMinimum }: TimeLeft): boolean {
+    if (!stated) return seconds > LONG_UPLOAD.minSecondsLeft;
+    return isMinimum || seconds > LONG_UPLOAD.minSecondsLeft / LONG_UPLOAD.recoveryFactor;
+  }
+
   return {
     update(left) {
-      const minSeconds = LONG_UPLOAD.minSecondsLeft / (stated ? LONG_UPLOAD.recoveryFactor : 1);
-      if (!left || left.seconds <= minSeconds) {
+      if (!left || !isLong(left)) {
         stated = null;
         return null;
       }
-      // Restated only when it is clearly off, or it would jump back and forth between two numbers.
-      const isOff = !stated || Math.abs(left.seconds - stated.count * stated.unit) > 0.75 * stated.unit;
-      if (!stated || isOff || stated.atLeast !== left.atLeast) {
-        const unit = left.seconds < 2 * DAY ? HOUR : DAY;
-        stated = { count: Math.max(1, Math.round(left.seconds / unit)), unit, atLeast: left.atLeast };
+      if (!stated || !isStillRight(left)) {
+        const { seconds, isMinimum } = left;
+        const unit = seconds < 2 * DAY ? HOUR : DAY;
+        const count = isMinimum ? Math.floor(seconds / unit) : Math.max(1, Math.round(seconds / unit));
+        stated = { count, unit, isMinimum };
       }
-      const { count, unit, atLeast } = stated;
+      const { count, unit, isMinimum } = stated;
+      if (count === 0) return KEEP_AWAKE;
       const time = `${count} ${unit === HOUR ? "hour" : "day"}${count === 1 ? "" : "s"}`;
-      return `${atLeast ? "At least" : "About"} ${time} left. Keep this tab open and your computer awake.`;
+      return `${isMinimum ? "At least" : "About"} ${time} left. ${KEEP_AWAKE}`;
     },
   };
 }
