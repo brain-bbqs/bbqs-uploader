@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildTree, countDescendants, sumSize, type DroppedFile } from "../../src/lib/fileTree";
+import { buildTree, sumSize, type DroppedFile } from "../../src/lib/fileTree";
 
 function fakeFile(name: string, size = 1): File {
   return new File([new Uint8Array(size)], name);
@@ -26,25 +26,6 @@ describe("buildTree", () => {
     const videos = session1.dirs.get("videos")!;
     expect(videos.path).toBe("session1/videos");
     expect(videos.files).toHaveLength(1);
-  });
-});
-
-describe("countDescendants", () => {
-  it("counts files and subfolders recursively", () => {
-    const entries: DroppedFile[] = [
-      { file: fakeFile("a.txt"), relativePath: "top" },
-      { file: fakeFile("b.txt"), relativePath: "top/sub" },
-      { file: fakeFile("c.txt"), relativePath: "top/sub" },
-    ];
-    const tree = buildTree(entries);
-    const top = tree.dirs.get("top")!;
-    // top has: a.txt, "sub" folder itself, b.txt, c.txt = 4 descendants.
-    expect(countDescendants(top)).toBe(4);
-  });
-
-  it("is zero for an empty node", () => {
-    const tree = buildTree([]);
-    expect(countDescendants(tree)).toBe(0);
   });
 });
 

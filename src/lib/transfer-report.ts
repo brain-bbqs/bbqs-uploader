@@ -4,7 +4,7 @@ import type { UploadOutcome } from "../ui/processFile";
 import { planParts, hashPart } from "./etag";
 import { uploadBlob, findExistingAsset, createOrReplaceAsset } from "./upload-pipeline";
 
-// The shape below must stay in sync with src/schemas/transfer-report.v1.schema.json, kept
+// The shape below must stay in sync with public/schemas/transfer-report.v1.schema.json, kept
 // alongside as an external, language-agnostic contract for anything reading these files back out
 // of sourcedata/raw/.transfer/ (this TS interface has no runtime presence in the uploaded JSON).
 
@@ -60,9 +60,10 @@ export interface FileTransferStats {
   status: UploadOutcome | "pending";
 }
 
-// Bump on any breaking shape change, and update the schema's matching `const` (and its `.v1.`
-// filename/`$id`, once the bump is a major one) alongside it, so a reader can tell historical
-// report instances apart. Not tied to the uploader app's own package.json version.
+// Bump on any breaking shape change, and update the schema's matching `const` alongside it, so a
+// reader can tell historical report instances apart. A major bump gets a `.v2.` file with its own
+// `$id` next to the `.v1.` one, which stays published for the reports written with it. Not tied to
+// the uploader app's own package.json version.
 export const TRANSFER_REPORT_SCHEMA_VERSION = "1.0.0";
 
 export interface TransferReport {

@@ -4,6 +4,6 @@ import { createEtag } from "@brain-bbqs/ember-client";
 // messages reach the file rows as-is. combineDigests has no wording of its own and is imported from
 // the package directly.
 export const { planParts, hashPart } = createEtag({
-  emptyFile: "Empty files cannot be uploaded to DANDI.",
+  emptyFile: "Empty files cannot be uploaded to EMBER.",
   fileChanged: "File changed on disk while hashing — please re-add it.",
 });
