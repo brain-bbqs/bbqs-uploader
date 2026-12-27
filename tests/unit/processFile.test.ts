@@ -171,6 +171,21 @@ describe("uploadFile", () => {
     expect(uploadBlobMock).not.toHaveBeenCalled();
   });
 
+  it("does not add the file to the dataset when it is cancelled during the last request of its upload", async () => {
+    const active = new Set<AbortController>();
+    uploadBlobMock.mockImplementation(() => {
+      for (const controller of active) controller.abort();
+      return Promise.resolve({ blobId: "b1", reused: false });
+    });
+    const { row, path } = makeRowAndPath();
+
+    const outcome = await uploadFile(row, file, path, cfg, active, hashJob());
+
+    expect(outcome).toBe("cancelled");
+    expect(badgeOf(row)).toBe("Cancelled");
+    expect(createOrReplaceAssetMock).not.toHaveBeenCalled();
+  });
+
   it("reports an error with a friendly message and clears its abort controller", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     uploadBlobMock.mockRejectedValue(new ApiError("upload exploded", 403));

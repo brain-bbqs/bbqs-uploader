@@ -52,6 +52,8 @@ export async function uploadBlob(
         method: "POST",
         json: { algorithm: "dandi:dandi-etag", value: etag },
       }))!;
+      // Nothing was sent, so a file cancelled up to here must not count as sent.
+      signal?.throwIfAborted();
       onProgress(1);
       return { blobId: blob.blob_id, reused: true };
     }

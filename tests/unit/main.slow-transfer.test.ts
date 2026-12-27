@@ -157,6 +157,7 @@ describe("the slow-transfer hint", () => {
     await flushMicrotasks();
     expect(el("progress-footer-left").textContent).toBe("1 cancelled");
     expect(hint().hidden).toBe(true);
+    el("reset-all-btn").click();
   });
 
   it("goes away on Cancel even when an upload is slow to stop, and no waiting file takes its turn", async () => {
@@ -169,7 +170,7 @@ describe("the slow-transfer hint", () => {
     el("cancel-all-btn").click();
     await flushMicrotasks();
     expect(uploadFile).not.toHaveBeenCalled();
-    expect(el("progress-footer-left").textContent).toBe("3 cancelled");
+    expect(el("progress-footer-left").textContent).toBe("2 cancelled");
     expect(hint().hidden).toBe(true);
     el("reset-all-btn").click();
   });
