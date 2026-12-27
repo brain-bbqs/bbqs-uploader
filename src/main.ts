@@ -1,5 +1,12 @@
 import "./style.css";
-import { bytesPerSecToMBps, errorMessage, friendlyEta, humanSize } from "@brain-bbqs/utils";
+import {
+  bytesPerSecToMBps,
+  errorMessage,
+  friendlyEta,
+  humanSize,
+  InterruptedError,
+  isInterruption,
+} from "@brain-bbqs/utils";
 import {
   bindAccountMenu,
   createHumanSubjectsGate,
@@ -24,9 +31,10 @@ import {
 } from "@brain-bbqs/ember-client";
 import { getElements } from "./ui/elements";
 import { initDropzone, type AcceptedFolder } from "./ui/dropzone";
-import { queueFileRow, showFileError, uploadFile, type UploadOutcome, type HashJob } from "./ui/processFile";
+import { queueFileRow, showFileError, uploadFile, type HashJob } from "./ui/processFile";
 import { createSelectionModel, type SelectionFile } from "./lib/selection";
-import { isHiddenBrowseDir, listRemoteFiles, REMOTE_PREFIX } from "./lib/remote-listing";
+import { isHiddenBrowseDir, listRemoteFiles, REMOTE_DIR, REMOTE_PREFIX } from "./lib/remote-listing";
+import { UPLOAD_OUTCOMES, type UploadOutcome } from "./lib/upload-outcome";
 import {
   phaseStats,
   startPhase,
@@ -186,7 +194,7 @@ function registerHashJob(
       // bar straight to "done" instead of freezing where the cancel actually landed. See
       // renderPhaseBar's `stopped` handling for how the rate/ETA still stop climbing once nothing
       // is left in flight.
-      if (e instanceof DOMException && e.name === "AbortError") {
+      if (isInterruption(e)) {
         row.setBadge("Cancelled", "warn");
       } else {
         // Its upload will report the same, but only when its turn comes, which can take hours.
@@ -230,7 +238,7 @@ function startFrozenHashing(file: File, row: FileRow): HashJob {
     (signal, onStart) =>
       new Promise<string>((_, reject) => {
         onStart();
-        signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+        signal.addEventListener("abort", () => reject(new InterruptedError()), { once: true });
       }),
   );
 }
@@ -347,7 +355,7 @@ async function mockUploadFile(
     onUploadProgress?.(file.size);
     return "done";
   } catch (e) {
-    if (abort.signal.aborted || (e instanceof DOMException && e.name === "AbortError")) {
+    if (abort.signal.aborted || isInterruption(e)) {
       // Bytes stay uncredited here, same as the real uploadFile() — see its catch block.
       row.setBadge("Cancelled", "warn");
       return "cancelled";
@@ -372,7 +380,9 @@ let hashBytesGivenUp = 0;
 let uploadBytesGivenUp = 0;
 let hashedFiles = 0;
 let totalFiles = 0;
-const counts: Record<UploadOutcome, number> = { done: 0, replaced: 0, error: 0, cancelled: 0, blocked: 0 };
+const noOutcomes = () =>
+  Object.fromEntries(UPLOAD_OUTCOMES.map((outcome) => [outcome, 0])) as Record<UploadOutcome, number>;
+let counts = noOutcomes();
 const lastHashBytes = new Map<File, number>();
 // How much of each file its scan really read. What a saved checksum spares counts as done above, but not here.
 const readBytes = new Map<File, number>();
@@ -1125,7 +1135,7 @@ async function refreshDandisetOptions(): Promise<void> {
 function updateViewDatasetLink(): void {
   const cfg = currentConfig();
   if (cfg.dandisetId) {
-    els.viewDatasetLink.href = `${cfg.web}/dandiset/${cfg.dandisetId}/draft/files?location=${encodeURIComponent(REMOTE_PREFIX.replace(/\/$/, ""))}`;
+    els.viewDatasetLink.href = `${cfg.web}/dandiset/${cfg.dandisetId}/draft/files?location=${encodeURIComponent(REMOTE_DIR)}`;
     els.viewDatasetLink.hidden = false;
   } else {
     els.viewDatasetLink.hidden = true;
@@ -1399,7 +1409,7 @@ async function refreshRemoteListing(): Promise<void> {
     applyRemoteListing(listing);
   } catch (e) {
     if (seq !== remoteCheckSeq) return;
-    console.warn("Could not list the dataset's existing sourcedata/raw/ contents:", e);
+    console.warn(`Could not list the dataset's existing ${REMOTE_PREFIX} contents:`, e);
     renderRemoteBanner({ kind: "failed" });
   }
 }
@@ -1433,7 +1443,7 @@ async function renderRemoteBrowse(listing: Map<string, number>): Promise<void> {
   // transfer reports, see transfer-report.ts, and the clip-extractor tool's outputs) rather
   // than dataset content, so the browse hides them.
   const entries: { file: File; relativePath: string }[] = Array.from(listing, ([fullPath, size]) => {
-    const rel = fullPath.startsWith("sourcedata/raw/") ? fullPath.slice("sourcedata/raw/".length) : fullPath;
+    const rel = fullPath.startsWith(REMOTE_PREFIX) ? fullPath.slice(REMOTE_PREFIX.length) : fullPath;
     const segments = rel.split("/").filter(Boolean);
     const name = segments.pop() ?? rel;
     // Placeholder File objects (no content, shadowed size) — the tree renderer and rows only
@@ -1459,7 +1469,7 @@ async function loadRemoteBrowse(): Promise<void> {
     // can be previewed without a real dataset — see docs/README.md.
     const listing = new Map(
       generateMockDroppedFiles(testCount).map((e) => [
-        ["sourcedata/raw", e.relativePath, e.file.name].filter(Boolean).join("/"),
+        [REMOTE_DIR, e.relativePath, e.file.name].filter(Boolean).join("/"),
         e.file.size,
       ]),
     );
@@ -1478,7 +1488,7 @@ async function loadRemoteBrowse(): Promise<void> {
     await renderRemoteBrowse(listing);
   } catch (e) {
     if (seq !== remoteCheckSeq) return;
-    console.warn("Could not list the dataset's existing sourcedata/raw/ contents:", e);
+    console.warn(`Could not list the dataset's existing ${REMOTE_PREFIX} contents:`, e);
     renderRemoteBanner({ kind: "failed" });
   }
 }
@@ -1588,7 +1598,7 @@ function uploadStatsSoFar(file: File): PhaseStats | null {
 }
 
 function settledFiles(): number {
-  return counts.done + counts.replaced + counts.error + counts.cancelled + counts.blocked;
+  return Object.values(counts).reduce((sum, count) => sum + count, 0);
 }
 
 // Everything on record right now, as one report. The per-file entries are copies, since a report
@@ -1792,11 +1802,7 @@ function resetUploader(): void {
   hashBytesGivenUp = 0;
   uploadBytesGivenUp = 0;
   hashedFiles = 0;
-  counts.done = 0;
-  counts.replaced = 0;
-  counts.error = 0;
-  counts.cancelled = 0;
-  counts.blocked = 0;
+  counts = noOutcomes();
 
   for (const tracker of [hashRate, uploadRate]) {
     tracker.lastSampleTime = null;

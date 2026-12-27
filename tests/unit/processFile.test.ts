@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { InterruptedError } from "@brain-bbqs/utils";
 import { queueFileRow, uploadFile } from "../../src/ui/processFile";
 import { uploadBlob, findExistingAsset, createOrReplaceAsset } from "../../src/lib/upload-pipeline";
 import { ApiError, diagnoseCors, type ArchiveConfig } from "@brain-bbqs/ember-client";
@@ -145,7 +146,7 @@ describe("uploadFile", () => {
     const { row, path } = makeRowAndPath();
     const job: HashJob = {
       parts: [{ number: 1, offset: 0, size: 10 }],
-      promise: Promise.reject(new DOMException("Upload cancelled.", "AbortError")),
+      promise: Promise.reject(new InterruptedError()),
     };
     const credited: number[] = [];
 
@@ -170,6 +171,18 @@ describe("uploadFile", () => {
     expect(outcome).toBe("cancelled");
     expect(badgeOf(row)).toBe("Cancelled");
     expect(uploadBlobMock).not.toHaveBeenCalled();
+  });
+
+  it("reports a cancellation when a request fails after the Cancel", async () => {
+    const active = new Set<AbortController>();
+    uploadBlobMock.mockImplementation(() => {
+      for (const controller of active) controller.abort();
+      return Promise.reject(new ApiError("Network error", 0));
+    });
+    const { row, path } = makeRowAndPath();
+
+    expect(await uploadFile(row, file, path, cfg, active, hashJob())).toBe("cancelled");
+    expect(badgeOf(row)).toBe("Cancelled");
   });
 
   it("does not add the file to the dataset when it is cancelled during the last request of its upload", async () => {

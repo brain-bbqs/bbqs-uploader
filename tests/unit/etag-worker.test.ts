@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { InterruptedError } from "@brain-bbqs/utils";
 import { createHashPool } from "../../src/lib/etag-worker";
 import type { HashWorkerRequest, HashWorkerResponse } from "../../src/lib/etag-worker";
 import { combineDigests, type FilePart } from "@brain-bbqs/ember-client";
@@ -183,7 +184,9 @@ describe("createHashPool", () => {
     const controller = new AbortController();
     controller.abort();
 
-    await expect(pool.hash(makeFile(10), makeParts([10]), () => {}, controller.signal)).rejects.toThrow(/cancelled/i);
+    await expect(pool.hash(makeFile(10), makeParts([10]), () => {}, controller.signal)).rejects.toThrow(
+      InterruptedError,
+    );
     expect(FakeWorker.instances).toHaveLength(0);
   });
 
@@ -199,8 +202,7 @@ describe("createHashPool", () => {
     controller.abort();
 
     const err = await settled;
-    expect(err).toBeInstanceOf(DOMException);
-    expect((err as DOMException).name).toBe("AbortError");
+    expect(err).toBeInstanceOf(InterruptedError);
     expect(FakeWorker.pendingCount()).toBe(0);
   });
 
@@ -318,8 +320,7 @@ describe("createHashPool", () => {
     resolveLookup(null); // the late lookup result must be ignored
 
     const err = await settled;
-    expect(err).toBeInstanceOf(DOMException);
-    expect((err as DOMException).name).toBe("AbortError");
+    expect(err).toBeInstanceOf(InterruptedError);
     await new Promise((r) => setTimeout(r, 0));
     expect(FakeWorker.pendingCount()).toBe(0);
     expect(FakeWorker.instances).toHaveLength(0); // no part was ever handed to a worker
@@ -337,7 +338,7 @@ describe("createHashPool", () => {
     expect(FakeWorker.pendingCount()).toBe(2);
     controller.abort(); // B's cancel sweep walks A's in-flight entry and must skip it
 
-    expect(((await bSettled) as DOMException).name).toBe("AbortError");
+    expect(await bSettled).toBeInstanceOf(InterruptedError);
     expect(FakeWorker.pendingCount()).toBe(1); // A's part is still pending
     await drain();
     expect(await a).toBe((await oracle(fileA, partsA)).etag);
@@ -395,7 +396,7 @@ describe("createHashPool", () => {
     it("goes on with the others when that one is cancelled", async () => {
       const { a, b, abortA, answerA } = await start();
       abortA.abort();
-      await expect(a).rejects.toMatchObject({ name: "AbortError" });
+      await expect(a).rejects.toThrow(InterruptedError);
       answerA();
       await new Promise((r) => setTimeout(r, 0));
       await drain();
@@ -456,7 +457,7 @@ describe("createHashPool", () => {
     controller.abort();
     worker.emitRaw({ type: "progress", requestId, bytesDone: 50 });
 
-    expect(((await settled) as DOMException).name).toBe("AbortError");
+    expect(await settled).toBeInstanceOf(InterruptedError);
     expect(fractions).toEqual([]); // the late progress never reached the caller
   });
 

@@ -1,8 +1,8 @@
 import { bytesPerSecToMBps } from "@brain-bbqs/utils";
-import { combineDigests } from "@brain-bbqs/ember-client";
-import type { UploadOutcome } from "../ui/processFile";
-import { planParts, hashPart } from "./etag";
+import { computeDandiEtag, planParts } from "./etag";
+import { REMOTE_PREFIX, TRANSFER_REPORT_DIR } from "./remote-listing";
 import type { SessionConfig } from "./session";
+import type { UploadOutcome } from "./upload-outcome";
 import { uploadBlob, findExistingAsset, createOrReplaceAsset } from "./upload-pipeline";
 
 // The shape below must stay in sync with public/schemas/transfer-report.v1.schema.json, kept
@@ -17,7 +17,7 @@ import { uploadBlob, findExistingAsset, createOrReplaceAsset } from "./upload-pi
 // The filename is keyed on when the batch started, which stays fixed while it runs: every report on
 // one "Upload" batch replaces the one before it, and each batch still gets a file of its own.
 function reportPath(batchStartedAt: string): string {
-  return `sourcedata/raw/.transfer/transfer-${batchStartedAt.replace(/[:.]/g, "-")}.json`;
+  return `${REMOTE_PREFIX}${TRANSFER_REPORT_DIR}/transfer-${batchStartedAt.replace(/[:.]/g, "-")}.json`;
 }
 
 export interface PhaseStats {
@@ -101,11 +101,7 @@ export async function uploadTransferReport(
     type: "application/json",
   });
   const parts = planParts(file.size);
-  const partDigests = new Uint8Array(parts.length * 16);
-  for (const part of parts) {
-    partDigests.set(await hashPart(file, part, () => {}), (part.number - 1) * 16);
-  }
-  const etag = combineDigests(partDigests, parts.length);
+  const etag = await computeDandiEtag(file, parts);
 
   const existing = await findExistingAsset(cfg, path);
   const { blobId } = await uploadBlob(cfg, file, etag, parts, () => {});

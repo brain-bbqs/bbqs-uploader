@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { jsonResponse } from "@brain-bbqs/test-utils/vitest";
-import { isHiddenBrowseDir, listRemoteFiles, REMOTE_PREFIX } from "../../src/lib/remote-listing";
+import { isHiddenBrowseDir, listRemoteFiles } from "../../src/lib/remote-listing";
 import type { ArchiveConfig } from "@brain-bbqs/ember-client";
 
 const cfg = {
@@ -30,7 +30,7 @@ describe("listRemoteFiles", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const url = fetchMock.mock.calls[0][0] as string;
-    expect(url).toContain(`/dandisets/000123/versions/draft/assets/?path=${encodeURIComponent(REMOTE_PREFIX)}`);
+    expect(url).toContain("/dandisets/000123/versions/draft/assets/?path=sourcedata%2Fraw%2F&");
     expect(url).toContain("metadata=false");
     expect(listing.get("sourcedata/raw/a/one.mp4")).toBe(10);
     expect(listing.get("sourcedata/raw/two.txt")).toBe(5);

@@ -1,4 +1,4 @@
-import { errorMessage } from "@brain-bbqs/utils";
+import { errorMessage, InterruptedError, isInterruption, throwIfInterrupted } from "@brain-bbqs/utils";
 
 function uploadPartToS3(
   url: string,
@@ -31,7 +31,10 @@ function uploadPartToS3(
       }
     };
     xhr.onerror = () => reject(new Error("Network error during S3 part upload (possibly a CORS rejection)."));
-    xhr.onabort = () => reject(new Error("Upload cancelled."));
+    // The browser can end a request as well, for example when someone presses Stop while leaving the page.
+    // That is a failure like any other, and no cancel.
+    xhr.onabort = () =>
+      reject(signal?.aborted ? new InterruptedError() : new Error("The browser ended the S3 part upload."));
     if (signal) {
       signal.addEventListener("abort", () => xhr.abort(), { once: true });
     }
@@ -48,13 +51,12 @@ export async function uploadPartWithRetry(
 ): Promise<string> {
   let lastErr: unknown;
   for (let i = 0; i < attempts; i++) {
-    if (signal?.aborted) throw new Error("Upload cancelled.");
+    throwIfInterrupted(signal);
     try {
       return await uploadPartToS3(url, blob, onProgress, signal);
     } catch (e) {
       lastErr = e;
-      const message = errorMessage(e);
-      if (/cancelled/i.test(message) || /ETag response header/.test(message)) throw e;
+      if (isInterruption(e) || /ETag response header/.test(errorMessage(e))) throw e;
       onProgress(0);
       await new Promise((r) => setTimeout(r, 1500 * 2 ** i));
     }

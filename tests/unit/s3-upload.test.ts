@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { InterruptedError } from "@brain-bbqs/utils";
 import { uploadPartWithRetry } from "../../src/lib/s3-upload";
 
 /** One scripted outcome for the next FakeXHR send. */
@@ -11,6 +12,8 @@ interface ScriptedResponse {
   network?: boolean;
   /** Never respond, so only an abort can settle the request. */
   hang?: boolean;
+  /** End the request without a call of abort(), as a browser can. */
+  endedByBrowser?: boolean;
   /** Throw this value synchronously from send(), as a hostile XHR shim might. */
   throwOnSend?: unknown;
   /** Report progress without a byte count (lengthComputable false) before responding. */
@@ -51,6 +54,10 @@ class FakeXHR {
     if (outcome.throwOnSend !== undefined) throw outcome.throwOnSend;
     queueMicrotask(() => {
       if (this.aborted || outcome.hang) return;
+      if (outcome.endedByBrowser) {
+        this.onabort?.();
+        return;
+      }
       if (outcome.network) {
         this.onerror?.();
         return;
@@ -129,21 +136,34 @@ describe("uploadPartWithRetry", () => {
     controller.abort();
 
     await expect(uploadPartWithRetry("https://s3.example/part-1", blob, () => {}, controller.signal)).rejects.toThrow(
-      /cancelled/i,
+      InterruptedError,
     );
     expect(FakeXHR.sent).toHaveLength(0);
   });
 
-  it("aborts the in-flight request when the signal fires, without retrying", async () => {
+  it("aborts the in-flight request when the signal fires, without retrying or waiting to", async () => {
+    vi.useFakeTimers();
     FakeXHR.script = [{ hang: true }];
     const controller = new AbortController();
+    const failed = vi.fn();
 
-    const promise = uploadPartWithRetry("https://s3.example/part-1", blob, () => {}, controller.signal);
-    const settled = promise.catch((e: unknown) => e);
+    uploadPartWithRetry("https://s3.example/part-1", blob, () => {}, controller.signal).catch(failed);
     controller.abort();
+    await vi.advanceTimersByTimeAsync(0);
 
-    expect(await settled).toEqual(new Error("Upload cancelled."));
+    expect(failed).toHaveBeenCalledExactlyOnceWith(expect.any(InterruptedError));
     expect(FakeXHR.sent).toHaveLength(1);
+  });
+
+  it("sends a part again when the browser ended its request without a cancel", async () => {
+    vi.useFakeTimers();
+    FakeXHR.script = [{ endedByBrowser: true }, { status: 200, etag: '"ok"' }];
+
+    const promise = uploadPartWithRetry("https://s3.example/part-1", blob, () => {}, new AbortController().signal);
+    await vi.advanceTimersByTimeAsync(1500);
+
+    await expect(promise).resolves.toBe("ok");
+    expect(FakeXHR.sent).toHaveLength(2);
   });
 
   it("ignores progress events without a computable length", async () => {

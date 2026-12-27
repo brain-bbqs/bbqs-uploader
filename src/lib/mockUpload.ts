@@ -1,3 +1,4 @@
+import { InterruptedError } from "@brain-bbqs/utils";
 import type { DroppedFile } from "./fileTree";
 
 /** Bounds for the "?test&mock_upload=N" live test injection's fake file sizes (see docs/README.md). */
@@ -81,9 +82,8 @@ export function mockPhaseDurationMs(sizeBytes: number): number {
 }
 
 // Ticks `onProgress(bytesDone)` once per animation frame until `totalBytes` worth of (fake)
-// progress has been reported, over roughly `durationMs` of real time. Rejects with the same
-// AbortError shape a real cancelled fetch/hash would, so callers can share their cancellation
-// handling with the real hashing/upload paths.
+// progress has been reported, over roughly `durationMs` of real time. Rejects like a real cancelled
+// scan or upload, so callers can share their cancellation handling with those.
 export function simulateProgress(
   totalBytes: number,
   durationMs: number,
@@ -92,14 +92,14 @@ export function simulateProgress(
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
-      reject(new DOMException("Aborted", "AbortError"));
+      reject(new InterruptedError());
       return;
     }
     const start = performance.now();
     let frame: number;
     const onAbort = () => {
       cancelAnimationFrame(frame);
-      reject(new DOMException("Aborted", "AbortError"));
+      reject(new InterruptedError());
     };
     signal.addEventListener("abort", onAbort, { once: true });
     const tick = () => {

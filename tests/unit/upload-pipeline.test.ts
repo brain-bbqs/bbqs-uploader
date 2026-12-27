@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { InterruptedError } from "@brain-bbqs/utils";
 import { uploadBlob, findExistingAsset, createOrReplaceAsset } from "../../src/lib/upload-pipeline";
 import { uploadPartWithRetry } from "../../src/lib/s3-upload";
 import { apiFetch, ApiError, type ArchiveConfig, type Asset, type FilePart } from "@brain-bbqs/ember-client";
@@ -97,7 +98,7 @@ describe("uploadBlob", () => {
 
     const result = uploadBlob(cfg, file, etag, parts, (f) => progress.push(f), abort.signal);
 
-    await expect(result).rejects.toHaveProperty("name", "AbortError");
+    await expect(result).rejects.toThrow(InterruptedError);
     expect(progress).toEqual([]);
   });
 

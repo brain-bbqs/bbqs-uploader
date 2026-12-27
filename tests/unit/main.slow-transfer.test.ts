@@ -5,6 +5,7 @@
 // exactly a transfer counts as slow is covered by slow-transfer.test.ts.
 import "fake-indexeddb/auto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { InterruptedError, isInterruption } from "@brain-bbqs/utils";
 import {
   bootMain,
   el,
@@ -15,7 +16,8 @@ import {
   useFakeClock,
 } from "./helpers/mainHarness";
 import { createHashPool } from "../../src/lib/etag-worker";
-import { uploadFile, type UploadOutcome } from "../../src/ui/processFile";
+import type { UploadOutcome } from "../../src/lib/upload-outcome";
+import { uploadFile } from "../../src/ui/processFile";
 
 vi.mock("../../src/lib/etag-worker");
 vi.mock("../../src/ui/processFile", async (importOriginal) => ({
@@ -34,6 +36,8 @@ let scans: {
 let uploads: { onProgress: (bytesDone: number) => void; finish: (outcome: "done" | "error") => void }[] = [];
 
 const hint = () => el("slow-transfer-hint");
+const badgeOf = (name: string) =>
+  document.querySelector(`#file-list .file-item[title$="/${name}"] [data-role="badge"]`)!.textContent;
 
 const scanned = (bytesDone: number) => scans[0].onProgress(bytesDone / FILE_SIZE, true);
 const uploaded = (bytesDone: number) => uploads.at(-1)!.onProgress(bytesDone);
@@ -84,7 +88,7 @@ beforeAll(async () => {
     hash: (_file, _parts, onProgress, signal) =>
       new Promise<string>((resolve, reject) => {
         scans.push({ onProgress, resolve, reject });
-        signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+        signal?.addEventListener("abort", () => reject(new InterruptedError()), { once: true });
       }),
   });
   vi.mocked(uploadFile).mockImplementation(async (_row, file, _path, _cfg, activeUploads, job, onProgress) => {
@@ -93,7 +97,7 @@ beforeAll(async () => {
       () => null,
       (e: unknown) => e,
     );
-    if (scanError instanceof DOMException) return "cancelled";
+    if (isInterruption(scanError)) return "cancelled";
     if (scanError) {
       onProgress!(file.size);
       return "error";
@@ -308,6 +312,8 @@ describe("the slow-transfer hint", () => {
     scans[3].reject(new Error("The file could not be read."));
     await flushMicrotasks();
     el("cancel-all-btn").click();
+    await flushMicrotasks();
+    expect(files.slice(2).map(badgeOf)).toEqual(["Cancelled", "Error", "Cancelled"]);
 
     // Less than an hour of work, while the two uploads that are slow to stop take both turns.
     await uploadOnly("short.bin");

@@ -1,13 +1,16 @@
-import { apiFetch, type ArchiveConfig } from "@brain-bbqs/ember-client";
+import { nextPagePath, type ArchiveConfig } from "@brain-bbqs/ember-client";
+import { sessionFetch } from "./session";
 
-// The archive prefix every upload lands under (see queueFileRow); the listing below is scoped to
-// it so the diff only ever considers this uploader's own corner of the dataset.
-export const REMOTE_PREFIX = "sourcedata/raw/";
-// The folder under it that holds this app's own machine-written reports (see transfer-report.ts).
-const TRANSFER_REPORT_DIR = ".transfer";
+/** The folder in a dataset that every upload lands in. */
+export const REMOTE_DIR = "sourcedata/raw";
+/** What the archive path of every upload starts with. The listing below is scoped to it, so the diff
+ *  only ever considers this uploader's own corner of the dataset. */
+export const REMOTE_PREFIX = `${REMOTE_DIR}/`;
+/** The folder in it that holds this app's own machine-written reports (see transfer-report.ts). */
+export const TRANSFER_REPORT_DIR = ".transfer";
 
-// Follows the same pagination shape (and foreign-host guard) as findExistingAsset in
-// upload-pipeline.ts, but sized for a full listing rather than a single-path lookup.
+// Follows the same pagination shape as findExistingAsset in upload-pipeline.ts, but sized for a full
+// listing rather than a single-path lookup.
 const LISTING_PAGE_SIZE = 1000;
 const LISTING_MAX_PAGES = 50;
 
@@ -30,17 +33,13 @@ export async function listRemoteFiles(cfg: ArchiveConfig): Promise<Map<string, n
     `/dandisets/${cfg.dandisetId}/versions/draft/assets/` +
     `?path=${encodeURIComponent(REMOTE_PREFIX)}&metadata=false&order=path&page_size=${LISTING_PAGE_SIZE}`;
   for (let pages = 0; url && pages < LISTING_MAX_PAGES; pages++) {
-    const page: { results?: ListedAsset[]; next?: string | null } = (await apiFetch<{
-      results?: ListedAsset[];
-      next?: string | null;
-    }>(cfg, url))!;
+    const page: { results?: ListedAsset[]; next?: string | null } = await sessionFetch(cfg, url);
     for (const asset of page.results ?? []) {
       if (typeof asset.path === "string" && typeof asset.size === "number" && !asset.path.startsWith(reportPrefix)) {
         listing.set(asset.path, asset.size);
       }
     }
-    url = page.next ? page.next.replace(cfg.api, "") : null;
-    if (url && /^https?:\/\//.test(url)) break; // next page on foreign host — stop
+    url = nextPagePath(cfg, page.next);
   }
   return listing;
 }

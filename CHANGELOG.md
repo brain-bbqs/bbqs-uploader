@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.32
+
+#### 🐛 Bug Fix
+
+- Kept a file from failing when the browser itself stopped sending its content, for example because you pressed the browser's Stop button while leaving the page; what was stopped is sent again ([#134](https://github.com/brain-bbqs/bbqs-uploader/pull/134))
+
+#### 🏠 Internal
+
+- Gave facts that were stated in several places one definition each: the folder that uploads land in, how an upload can end, how a cancelled one is told from a failed one, the size of a part's checksum, and that the archive's answers have a body ([#134](https://github.com/brain-bbqs/bbqs-uploader/pull/134))
+- Replaced the app's own copies of what the shared packages offer: the step to the next page of a listing, and the checksum of a transfer report ([#134](https://github.com/brain-bbqs/bbqs-uploader/pull/134))
+
 ## 1.3.31
 
 #### 🚀 Enhancement

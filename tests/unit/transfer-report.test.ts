@@ -7,7 +7,7 @@ import {
 } from "../../src/lib/transfer-report";
 import type { TransferReport } from "../../src/lib/transfer-report";
 import { uploadBlob, findExistingAsset, createOrReplaceAsset } from "../../src/lib/upload-pipeline";
-import type { ArchiveConfig } from "@brain-bbqs/ember-client";
+import { computeDandiEtag, planParts, type ArchiveConfig } from "@brain-bbqs/ember-client";
 
 vi.mock("../../src/lib/upload-pipeline");
 
@@ -68,7 +68,7 @@ describe("uploadTransferReport", () => {
     expect(file.type).toBe("application/json");
     expect(JSON.parse(await file.text())).toEqual(makeReport());
     expect(parts).toHaveLength(1);
-    expect(etag).toMatch(/^[0-9a-f]{32}-1$/);
+    expect(etag).toBe(await computeDandiEtag(file, planParts(file.size)));
   });
 
   it("replaces the batch's earlier report instead of adding another", async () => {

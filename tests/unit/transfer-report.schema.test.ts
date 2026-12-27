@@ -5,6 +5,7 @@ import {
   type TransferReport,
   type FileTransferStats,
 } from "../../src/lib/transfer-report";
+import { UPLOAD_OUTCOMES } from "../../src/lib/upload-outcome";
 
 // Not a full JSON Schema validator (the project has no ajv/etc. dependency for that); this just
 // keeps the schema's key lists from silently drifting out of sync with the TS interfaces it
@@ -70,7 +71,8 @@ describe("transfer-report.v1.schema.json", () => {
   });
 
   it("enumerates every real status value", () => {
-    const outcomes: FileTransferStats["status"][] = ["pending", "blocked", "cancelled", "error", "replaced", "done"];
-    expect(schema.$defs.fileTransferStats.properties.status.enum.sort()).toEqual([...outcomes].sort());
+    expect(schema.$defs.fileTransferStats.properties.status.enum.sort()).toEqual(
+      ["pending", ...UPLOAD_OUTCOMES].sort(),
+    );
   });
 });
