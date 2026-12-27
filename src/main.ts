@@ -1422,7 +1422,6 @@ async function startUpload(): Promise<void> {
   // The upload button is disabled while any gate blocks the batch (see updateUploadGate), so
   // this only matters if startUpload is somehow triggered anyway.
   if (uploadBlocked()) return;
-  await ensureFreshOAuth();
   const selectedBatch = selection.consumeSelected();
   if (!selectedBatch.length) return;
   const batchStartedAt = new Date().toISOString();

@@ -171,6 +171,23 @@ it("stays signed in when the news of an earlier sign-out arrives late", () => {
   expect(signIn()?.accessToken).toBe("at-4");
 });
 
+it("does not start an upload that was reset while the sign-in was being renewed", async () => {
+  pickFolder([fakeFolderFile("reset.bin", "base/reset.bin", 10)]);
+  await vi.waitFor(() => expect(el("upload-all-btn").textContent).toContain("Upload 1 file"));
+  await flushMicrotasks();
+  sendParts = [];
+  vi.setSystemTime(Date.now() + LIFETIME + HOUR);
+  el("upload-all-btn").click();
+  el("reset-all-btn").click();
+  // Another folder is chosen meanwhile, which nobody has asked to upload.
+  pickFolder([fakeFolderFile("other.bin", "other/other.bin", 10)]);
+  await vi.waitFor(() => expect(signIn()?.accessToken).toBe("at-5"));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(sendParts).toHaveLength(0);
+  expect(el("upload-all-btn").textContent).toContain("Upload 1 file");
+  el("reset-all-btn").click();
+});
+
 it("ends the uploads when another tab signs out, also if someone else signs in there", async () => {
   await startUpload("last.bin");
   await partsReached(1);
@@ -179,10 +196,10 @@ it("ends the uploads when another tab signs out, also if someone else signs in t
   storeElsewhere({ accessToken: "someone-else", refreshToken: "rt-else", expiresAt: Date.now() + 2 * LIFETIME });
   accepted = [];
   await finishSending(1);
-  await vi.waitFor(() => expect(el("progress-footer-left").textContent).toBe("3 done, 1 error"));
+  await vi.waitFor(() => expect(el("progress-footer-left").textContent).toBe("1 error"));
   expect(el("file-list").textContent).toContain("Authentication failed: please sign in again.");
   expect(accepted).toEqual([]);
   expect(refused).toEqual([]);
   const revoked = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/oauth/revoke_token/"));
-  expect(revoked.map(([, init]) => new URLSearchParams(init?.body as string).get("token"))).toEqual(["rt-4"]);
+  expect(revoked.map(([, init]) => new URLSearchParams(init?.body as string).get("token"))).toEqual(["rt-5"]);
 });
