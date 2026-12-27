@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.29
+
+#### 🚀 Enhancement
+
+- Added a message when you switch to a dataset that lacks files of an upload to another one, with a button to choose the folder again and send them ([#131](https://github.com/brain-bbqs/bbqs-uploader/pull/131))
+
+#### 🐛 Bug Fix
+
+- Fixed files being left out of an upload without a word when the dataset was switched after a folder had been chosen: files that the former dataset already had stayed deselected, although the new one did not have them. Files that you deselected yourself stay deselected ([#131](https://github.com/brain-bbqs/bbqs-uploader/pull/131))
+
 ## 1.3.28
 
 #### 🚀 Enhancement

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { ancestorDirPaths, createSelectionModel, matchIgnorePattern } from "../../src/lib/selection";
+import {
+  ancestorDirPaths,
+  createSelectionModel,
+  matchIgnorePattern,
+  type SelectionModel,
+} from "../../src/lib/selection";
 
 function fakeFile(name: string, size: number): File {
   const file = new File([], name);
@@ -148,6 +153,62 @@ describe("createSelectionModel", () => {
     expect(model.get(files[0])?.checked).toBe(true);
     // A manual deselection of an ordinary file survives the forget.
     expect(model.get(files[1])?.checked).toBe(false);
+  });
+
+  it("re-selects what only an earlier listing had deselected when another one is applied", () => {
+    const { model, files } = modelWith([
+      ["a", "first.mp4", 10],
+      ["a", "both.mp4", 20],
+      ["a", "left-out.mp4", 30],
+    ]);
+    model.applyRemote(
+      new Map([
+        ["sourcedata/raw/a/first.mp4", 10],
+        ["sourcedata/raw/a/both.mp4", 20],
+      ]),
+    );
+    model.setChecked(files[2], false);
+    model.applyRemote(new Map([["sourcedata/raw/a/both.mp4", 20]]));
+    expect(files.map((file) => model.get(file)?.checked)).toEqual([true, false, false]);
+    expect(model.get(files[0])?.remote).toBe(null);
+  });
+
+  it("leaves out what the user had deselected before a listing found it on the archive", () => {
+    const { model, files } = modelWith([["a", "private.mp4", 10]]);
+    model.setChecked(files[0], false);
+    model.applyRemote(new Map([["sourcedata/raw/a/private.mp4", 10]]));
+    model.clearRemote();
+    expect(model.get(files[0])?.checked).toBe(false);
+  });
+
+  it("can add a file as left out, which outlasts an ignore pattern", () => {
+    const model = createSelectionModel();
+    model.setPatterns(["*.tmp"]);
+    const file = fakeFile("notes.tmp", 10);
+    model.add(file, "a", "sourcedata/raw/a/notes.tmp", false);
+    model.setPatterns([]);
+    expect(model.summary().selectedFiles).toBe(0);
+  });
+
+  it.each([
+    { forgets: "clearRemote", forget: (model: SelectionModel) => model.clearRemote() },
+    { forgets: "another listing", forget: (model: SelectionModel) => model.applyRemote(new Map()) },
+  ])("leaves out what the user deselected although a listing had done so before, after $forgets", ({ forget }) => {
+    const { model, files } = modelWith([
+      ["a", "one.mp4", 10],
+      ["b", "two.mp4", 20],
+      ["c", "three.mp4", 30],
+    ]);
+    const all = new Map(
+      ["a/one.mp4", "b/two.mp4", "c/three.mp4"].map((name, i) => [`sourcedata/raw/${name}`, (i + 1) * 10]),
+    );
+    model.applyRemote(all);
+    // By a folder's checkbox or "Select none", and by the file's own checkbox.
+    expect(model.setSubtreeChecked("a", false)).toEqual([]);
+    model.setChecked(files[1], true);
+    model.setChecked(files[1], false);
+    forget(model);
+    expect(files.map((file) => model.get(file)?.checked)).toEqual([false, false, true]);
   });
 
   it("treats an empty remote listing as no diff at all (no badges to show)", () => {

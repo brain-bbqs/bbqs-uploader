@@ -16,6 +16,8 @@ export interface SelectionFile {
   ignoredBy: string | null;
   /** How this file compares to the archive copy at the same path, once the listing is known. */
   remote: RemoteState;
+  /** Whether only that comparison has deselected it, and not the user, so that it can be undone. */
+  deselectedByRemote: boolean;
   /** True once handed to an upload batch; consumed files leave the selectable pool for good. */
   consumed: boolean;
 }
@@ -86,7 +88,8 @@ export function ancestorDirPaths(relativePath: string): string[] {
 }
 
 export interface SelectionModel {
-  add(file: File, relativePath: string, path: string): SelectionFile;
+  /** Adds a file, included for upload unless the user has left it out before (`checked` false). */
+  add(file: File, relativePath: string, path: string, checked?: boolean): SelectionFile;
   get(file: File): SelectionFile | undefined;
   files(): SelectionFile[];
   /**
@@ -102,13 +105,14 @@ export interface SelectionModel {
   /** Replaces the ignore patterns and recomputes every file's ignoredBy. */
   setPatterns(patterns: string[]): void;
   /**
-   * Applies the archive listing (full path -> size). Same-size matches become "uploaded" and are
-   * deselected (unless already consumed); size mismatches become "changed" and stay selected.
+   * Applies the archive listing (full path -> size) in place of any earlier one. Same-size matches
+   * become "uploaded" and are deselected (unless already consumed); size mismatches become "changed"
+   * and stay selected.
    */
   applyRemote(listing: Map<string, number>): void;
   /**
-   * Forgets any applied listing: re-selects files that sat deselected as already-uploaded and
-   * clears every remote mark, returning the tree to its no-diff appearance.
+   * Forgets any applied listing: re-selects files that only the listing had deselected and clears
+   * every remote mark, returning the tree to its no-diff appearance.
    */
   clearRemote(): void;
   summary(): SelectionSummary;
@@ -131,15 +135,22 @@ export function createSelectionModel(): SelectionModel {
     f.ignoredBy = matchIgnorePattern(ignorePatterns, f.relativePath, f.file.name);
   }
 
+  function forgetRemote(f: SelectionFile): void {
+    if (f.deselectedByRemote) f.checked = true;
+    f.deselectedByRemote = false;
+    f.remote = null;
+  }
+
   return {
-    add(file, relativePath, path) {
+    add(file, relativePath, path, checked = true) {
       const entry: SelectionFile = {
         file,
         relativePath,
         path,
-        checked: true,
+        checked,
         ignoredBy: null,
         remote: null,
+        deselectedByRemote: false,
         consumed: false,
       };
       applyPatternsTo(entry);
@@ -160,14 +171,18 @@ export function createSelectionModel(): SelectionModel {
     },
     setChecked(file, checked) {
       const f = byFile.get(file);
-      if (f && isSelectable(f)) f.checked = checked;
+      if (!f || !isSelectable(f)) return;
+      f.checked = checked;
+      f.deselectedByRemote = false;
     },
     setSubtreeChecked(dirPath, checked) {
       const changed: SelectionFile[] = [];
       for (const f of byFile.values()) {
         if (!isSelectable(f)) continue;
         const inSubtree = dirPath === "" || f.relativePath === dirPath || f.relativePath.startsWith(`${dirPath}/`);
-        if (inSubtree && f.checked !== checked) {
+        if (!inSubtree) continue;
+        f.deselectedByRemote = false;
+        if (f.checked !== checked) {
           f.checked = checked;
           changed.push(f);
         }
@@ -181,17 +196,19 @@ export function createSelectionModel(): SelectionModel {
     applyRemote(listing) {
       remoteApplied = listing.size > 0;
       for (const f of byFile.values()) {
+        forgetRemote(f);
         const remoteSize = listing.get(f.path);
-        f.remote = remoteSize === undefined ? null : remoteSize === f.file.size ? "uploaded" : "changed";
-        if (f.remote === "uploaded" && !f.consumed) f.checked = false;
+        if (remoteSize === undefined) continue;
+        f.remote = remoteSize === f.file.size ? "uploaded" : "changed";
+        if (f.remote === "uploaded" && f.checked && !f.consumed) {
+          f.checked = false;
+          f.deselectedByRemote = true;
+        }
       }
     },
     clearRemote() {
       remoteApplied = false;
-      for (const f of byFile.values()) {
-        if (f.remote === "uploaded" && !f.consumed) f.checked = true;
-        f.remote = null;
-      }
+      for (const f of byFile.values()) forgetRemote(f);
     },
     summary() {
       let selectedFiles = 0;

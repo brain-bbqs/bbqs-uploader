@@ -14,7 +14,7 @@ vi.mock("../../src/ui/processFile", async (importOriginal) => ({
   uploadFile: vi.fn(),
 }));
 
-const FILES = ["done.bin", "failed.bin", "empty.bin", "notes.tmp", "private.mp4"];
+const FILES = ["done.bin", "failed.bin", "empty.bin", "notes.tmp", "private.tmp", "private.mp4"];
 
 const folder = (base: string) =>
   FILES.map((name) => fakeFolderFile(name, `${base}/${name}`, name === "empty.bin" ? 0 : 8));
@@ -35,10 +35,12 @@ async function pick(base: string): Promise<void> {
 }
 
 function leaveOut(): void {
+  for (const name of ["private.tmp", "private.mp4"]) {
+    checkbox(name).checked = false;
+    checkbox(name).dispatchEvent(new Event("change"));
+  }
   el<HTMLInputElement>("ignore-pattern-input").value = "*.tmp";
   el("ignore-pattern-add").click();
-  checkbox("private.mp4").checked = false;
-  checkbox("private.mp4").dispatchEvent(new Event("change"));
 }
 
 async function uploadAll(): Promise<void> {
@@ -81,9 +83,15 @@ it("leaves out again what was left out of the same folder", async () => {
   expect(checkbox("private.mp4").checked).toBe(false);
   expect(checkbox("notes.tmp").checked).toBe(false);
   expect(checkbox("failed.bin").checked).toBe(true);
+
+  // Without the pattern, what was deselected by hand as well stays left out.
+  el("ignore-chips").querySelector("button")!.click();
+  expect(checkbox("notes.tmp").checked).toBe(true);
+  expect(checkbox("private.tmp").checked).toBe(false);
 });
 
 it("starts from nothing with another folder", async () => {
+  leaveOut();
   await uploadAll();
   el("failed-files-btn").click();
   await pick("other");

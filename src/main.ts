@@ -137,6 +137,8 @@ const uploadStarts = new Map<File, PhaseStart>();
 // uploaded while it is still going.
 const activeReporters = new Set<BatchReporter>();
 let sessionStartedAt: string | null = null;
+// The dataset that each file of an upload was for.
+const sentTo = new Map<File, string>();
 
 // Shared scaffolding for the real and mock hashing paths: the "Scanning" badge, cancel
 // bookkeeping, and settle handling around whatever `start` actually runs.
@@ -585,26 +587,42 @@ function updateProgressSummary(): void {
 // Once nothing runs any more, as a new choice of the folder ends what still does. The archive's
 // listing then leaves out what it already has.
 function renderFailedFiles(): void {
-  const isOver = phaseProgress().network.status === "over";
-  const missing = isOver ? missingFiles() : 0;
-  if (els.failedFilesHint.hidden !== (missing === 0)) els.failedFilesHint.hidden = missing === 0;
-  if (missing === 0) return;
-  const files = missing === 1 ? "1 file was" : `${missing} files were`;
-  const message = `${files} not uploaded. Choose the folder again to send only what is missing.`;
-  if (els.failedFilesText.textContent !== message) els.failedFilesText.textContent = message;
+  const message = phaseProgress().network.status === "over" ? missingFilesMessage() : null;
+  if (els.failedFilesHint.hidden !== (message === null)) els.failedFilesHint.hidden = message === null;
+  if (message !== null && els.failedFilesText.textContent !== message) els.failedFilesText.textContent = message;
 }
 
-// How many files another try could send. Cancelled ones count as well, but a Cancel alone needs no
-// message; empty files do not, as the archive never takes them.
-function missingFiles(): number {
+function missingFilesMessage(): string | null {
+  const { failed, elsewhere } = countMissingFiles();
+  const files = (count: number) => (count === 1 ? "1 file" : `${count} files`);
+  const notUploaded = `${files(failed)} ${failed === 1 ? "was" : "were"} not uploaded`;
+  if (elsewhere === 0) {
+    return failed > 0 ? `${notUploaded}. Choose the folder again to send only what is missing.` : null;
+  }
+  const leftOut = `${files(elsewhere)} of an upload to another dataset ${elsewhere === 1 ? "is" : "are"} left out here`;
+  const them = failed + elsewhere === 1 ? "it" : "them";
+  return `${failed > 0 ? `${notUploaded}, and ${leftOut}` : leftOut}. Choose the folder again to send ${them}.`;
+}
+
+// The files to try again, each counted once: not the empty ones, which the archive never takes, nor the
+// ignored ones. Failed ones count whichever dataset they were for, and cancelled ones with them, but a
+// Cancel alone needs no message. The others that were for another dataset count unless the selected one is
+// known to have them: their rows are done with, so an upload to this one leaves them out.
+function countMissingFiles(): { failed: number; elsewhere: number } {
+  const selected = els.dandisetId.value;
+  const isComparing = remoteBanner?.kind === "checking";
   let failed = 0;
   let cancelled = 0;
-  for (const { sizeBytes, status } of fileStats.values()) {
-    if (sizeBytes === 0) continue;
+  let elsewhere = 0;
+  for (const [file, { sizeBytes, status }] of fileStats) {
+    const entry = selection.get(file);
+    if (sizeBytes === 0 || entry?.ignoredBy) continue;
     if (status === "error" || status === "blocked") failed++;
+    else if (entry?.remote === "uploaded") continue;
+    else if (selected && !isComparing && sentTo.get(file) !== selected) elsewhere++;
     else if (status === "cancelled") cancelled++;
   }
-  return failed > 0 ? failed + cancelled : 0;
+  return { failed: failed > 0 ? failed + cancelled : 0, elsewhere };
 }
 
 function isUploadStalled(): boolean {
@@ -1250,7 +1268,10 @@ function showEmberBannerLogo(): void {
   els.remoteBannerIcon.replaceChildren(img);
 }
 
+let remoteBanner: RemoteBannerState | null = null;
+
 function renderRemoteBanner(state: RemoteBannerState | null): void {
+  remoteBanner = state;
   els.remoteBanner.hidden = state === null;
   if (!state) return;
   els.remoteBanner.classList.toggle("checked", state.kind === "checked" || state.kind === "browse");
@@ -1299,9 +1320,9 @@ function readTestRemoteListingCount(): number | null {
   return count >= 0 ? count : null;
 }
 
-// Whether this staged folder already had its fully-uploaded subfolders auto-collapsed; only the
-// first applied listing collapses (a later Re-check must not undo the user's own expanding).
-let autoCollapsedUploaded = false;
+// The subfolders that the first listing of the dataset collapsed, null before it. Only that one
+// collapses any (a later Re-check must not undo the user's own expanding).
+let collapsedByListing: DirRowEls[] | null = null;
 
 function applyRemoteListing(listing: Map<string, number>): void {
   selection.applyRemote(listing);
@@ -1310,17 +1331,28 @@ function applyRemoteListing(listing: Map<string, number>): void {
   // Folders the archive already holds in full are the ones there's nothing left to decide
   // about, so they start collapsed; the reveal slider (see its input listener) re-expands
   // everything on demand.
-  if (!autoCollapsedUploaded) {
-    autoCollapsedUploaded = true;
+  if (!collapsedByListing) {
+    collapsedByListing = [];
     const aggregates = selection.dirAggregates();
     for (const [dirPath, dir] of dirEls) {
       const agg = aggregates.get(dirPath);
-      if (agg && agg.files > 0 && agg.uploaded === agg.files) dir.setExpanded(false);
+      if (!agg || agg.files === 0 || agg.uploaded < agg.files) continue;
+      dir.setExpanded(false);
+      collapsedByListing.push(dir);
     }
   }
   let bytes = 0;
   for (const size of listing.values()) bytes += size;
   renderRemoteBanner({ kind: "checked", files: listing.size, bytes });
+}
+
+// Undoes what a listing did to the staged tree: re-selects the files that only the listing had
+// deselected, as already uploaded, and re-expands the folders that it collapsed.
+function forgetRemoteDiff(): void {
+  selection.clearRemote();
+  for (const dir of collapsedByListing ?? []) dir.setExpanded(true);
+  refreshAllRows();
+  refreshSelectionUI();
 }
 
 async function refreshRemoteListing(): Promise<void> {
@@ -1463,7 +1495,7 @@ let isChoosingAgain = false;
 function chooseAgain(folder: AcceptedFolder): void {
   const isSameFolder = folder.folderName === els.folderSummaryName.textContent;
   const patterns = isSameFolder ? selection.patterns() : [];
-  const leftOut = selection.files().filter((f) => !f.consumed && !f.checked && f.remote !== "uploaded");
+  const leftOut = selection.files().filter((f) => !f.consumed && !f.checked && !f.deselectedByRemote);
   resetUploader();
   setIgnorePatterns(patterns);
   void addFiles(folder, new Set(isSameFolder ? leftOut.map((f) => f.path) : []));
@@ -1493,8 +1525,7 @@ async function addFiles(folder: AcceptedFolder, leftOutPaths: ReadonlySet<string
     // Rows start hidden; the reveal pass below decides which ones the slider's budget covers.
     row.el.hidden = true;
     rowByFile.set(entry.file, row);
-    const selected = selection.add(entry.file, entry.relativePath, path);
-    if (leftOutPaths.has(path)) selection.setChecked(entry.file, false);
+    const selected = selection.add(entry.file, entry.relativePath, path, !leftOutPaths.has(path));
     row.checkbox?.addEventListener("change", () => {
       selection.setChecked(entry.file, row.checkbox!.checked);
       applyRowAppearance(selected);
@@ -1591,6 +1622,7 @@ async function startUpload(): Promise<void> {
       upload: null,
       status: "pending",
     });
+    sentTo.set(f.file, els.dandisetId.value);
     totalFiles++;
     totalBytes += f.file.size;
     addPendingBytes(f.file, f.file.size);
@@ -1694,10 +1726,11 @@ function resetUploader(): void {
   lastHashBytes.clear();
   lastUploadBytes.clear();
   fileStats.clear();
+  sentTo.clear();
   selection.clear();
   rowByFile.clear();
   dirEls.clear();
-  autoCollapsedUploaded = false;
+  collapsedByListing = null;
   remoteCheckSeq++; // discard any in-flight listing so it can't apply to the next folder
   sessionStartedAt = null;
   els.fileList.replaceChildren();
@@ -1802,9 +1835,15 @@ els.dandisetId.addEventListener("change", () => {
   void refreshHumanSubjectsGate();
   runConnectionCheck();
   // A different dataset holds different contents; the staged tree's diff (or the read-only
-  // archive browse) must follow it.
-  if (remoteBrowseActive) void loadRemoteBrowse();
-  else void refreshRemoteListing();
+  // archive browse) must follow it. What the former one holds must not keep a file out of this
+  // one, not even until its listing is in.
+  if (remoteBrowseActive) {
+    void loadRemoteBrowse();
+    return;
+  }
+  forgetRemoteDiff();
+  collapsedByListing = null;
+  void refreshRemoteListing();
 });
 els.changeFolderBtn.addEventListener("click", () => {
   resetUploader();
@@ -1828,13 +1867,9 @@ els.remoteCheckToggle.addEventListener("change", () => {
     void refreshRemoteListing();
     return;
   }
-  // Off = classic staging: cancel any in-flight check, forget the diff (re-selecting files that
-  // sat deselected as already-uploaded), and re-expand anything the diff auto-collapsed.
+  // Off = classic staging: cancel any in-flight check and forget the diff.
   remoteCheckSeq++;
-  selection.clearRemote();
-  for (const dir of dirEls.values()) dir.setExpanded(true);
-  refreshAllRows();
-  refreshSelectionUI();
+  forgetRemoteDiff();
   renderRemoteBanner(null);
 });
 els.selectAllBtn.addEventListener("click", () => {
