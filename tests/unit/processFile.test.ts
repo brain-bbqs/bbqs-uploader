@@ -156,6 +156,36 @@ describe("uploadFile", () => {
     expect(credited).toEqual([]);
   });
 
+  it("does not start the upload when it is cancelled during the lookup of the existing asset", async () => {
+    const active = new Set<AbortController>();
+    findExistingAssetMock.mockImplementation(() => {
+      for (const controller of active) controller.abort();
+      return Promise.resolve(null);
+    });
+    const { row, path } = makeRowAndPath();
+
+    const outcome = await uploadFile(row, file, path, cfg, active, hashJob());
+
+    expect(outcome).toBe("cancelled");
+    expect(badgeOf(row)).toBe("Cancelled");
+    expect(uploadBlobMock).not.toHaveBeenCalled();
+  });
+
+  it("does not add the file to the dataset when it is cancelled during the last request of its upload", async () => {
+    const active = new Set<AbortController>();
+    uploadBlobMock.mockImplementation(() => {
+      for (const controller of active) controller.abort();
+      return Promise.resolve({ blobId: "b1", reused: false });
+    });
+    const { row, path } = makeRowAndPath();
+
+    const outcome = await uploadFile(row, file, path, cfg, active, hashJob());
+
+    expect(outcome).toBe("cancelled");
+    expect(badgeOf(row)).toBe("Cancelled");
+    expect(createOrReplaceAssetMock).not.toHaveBeenCalled();
+  });
+
   it("reports an error with a friendly message and clears its abort controller", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     uploadBlobMock.mockRejectedValue(new ApiError("upload exploded", 403));
@@ -169,6 +199,22 @@ describe("uploadFile", () => {
     expect(statusOf(row)).toBe("Permission denied: your account cannot edit this dandiset.");
     expect(active.size).toBe(0);
     expect(diagnoseCorsMock).not.toHaveBeenCalled();
+  });
+
+  it("stops the rest of a file once one of its parts has failed for good", async () => {
+    let restStopped = false;
+    uploadBlobMock.mockImplementation((_cfg, _file, _etag, _parts, _onProgress, signal) => {
+      signal!.addEventListener("abort", () => (restStopped = true));
+      return Promise.reject(new Error("S3 part upload failed with HTTP 500"));
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { row, path } = makeRowAndPath();
+
+    const outcome = await uploadFile(row, file, path, cfg, new Set(), hashJob());
+
+    expect(outcome).toBe("error");
+    expect(badgeOf(row)).toBe("Error");
+    expect(restStopped).toBe(true);
   });
 
   it("appends a CORS diagnosis when the failure looks like a network/CORS error", async () => {
