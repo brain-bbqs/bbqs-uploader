@@ -1,10 +1,20 @@
 # Changelog
 
-## 1.3.19
+## 1.3.20
 
 #### 🏠 Internal
 
 - Removed unused code and image files, and corrected code comments that described earlier behavior ([#123](https://github.com/brain-bbqs/bbqs-uploader/pull/123))
+
+## 1.3.19
+
+#### 🚀 Enhancement
+
+- Published the JSON Schema of the transfer reports at the address it names, [upload.brain-bbqs.org/schemas/transfer-report.v1.schema.json](https://upload.brain-bbqs.org/schemas/transfer-report.v1.schema.json) ([#124](https://github.com/brain-bbqs/bbqs-uploader/pull/124))
+
+#### 🐛 Bug Fix
+
+- Corrected the message for an empty file, which named DANDI instead of EMBER, and the tooltip of "Clear checksum cache", since files are scanned when you click "Upload" ([#124](https://github.com/brain-bbqs/bbqs-uploader/pull/124))
 
 ## 1.3.18
 

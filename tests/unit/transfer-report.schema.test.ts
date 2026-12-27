@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import schema from "../../src/schemas/transfer-report.v1.schema.json";
+import schema from "../../public/schemas/transfer-report.v1.schema.json";
 import {
   TRANSFER_REPORT_SCHEMA_VERSION,
   type TransferReport,
