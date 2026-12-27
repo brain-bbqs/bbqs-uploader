@@ -35,15 +35,6 @@ export function buildTree(entries: DroppedFile[]): TreeNode {
   return root;
 }
 
-/** Number of files and subfolders anywhere in this node's subtree (not counting the node itself). */
-export function countDescendants(node: TreeNode): number {
-  let count = node.files.length;
-  for (const child of node.dirs.values()) {
-    count += 1 + countDescendants(child);
-  }
-  return count;
-}
-
 /** Total byte size of every file anywhere in this node's subtree. */
 export function sumSize(node: TreeNode): number {
   let total = node.files.reduce((sum, entry) => sum + entry.file.size, 0);

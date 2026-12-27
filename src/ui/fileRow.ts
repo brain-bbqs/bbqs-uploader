@@ -4,7 +4,7 @@ export type BadgeKind = "scan" | "upload" | "ok" | "warn" | "err" | "mute";
 
 export interface FileRow {
   el: HTMLLIElement;
-  /** The row's include checkbox; null when created without one (e.g. in stories). */
+  /** The row's include checkbox; null when created without one, as in the read-only archive browse. */
   checkbox: HTMLInputElement | null;
   setBadge(text: string, kind: BadgeKind): void;
   hideBadge(): void;

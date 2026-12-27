@@ -1,3 +1,5 @@
+import { errorMessage } from "@brain-bbqs/utils";
+
 function uploadPartToS3(
   url: string,
   blob: Blob,
@@ -51,7 +53,7 @@ export async function uploadPartWithRetry(
       return await uploadPartToS3(url, blob, onProgress, signal);
     } catch (e) {
       lastErr = e;
-      const message = e instanceof Error ? e.message : String(e);
+      const message = errorMessage(e);
       if (/cancelled/i.test(message) || /ETag response header/.test(message)) throw e;
       onProgress(0);
       await new Promise((r) => setTimeout(r, 1500 * 2 ** i));
