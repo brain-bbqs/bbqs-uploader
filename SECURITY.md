@@ -159,4 +159,6 @@ the OAuth migration made #16's alert moot; it's the same sink, just renamed.
   practice a signed-in user isn't prompted to re-authenticate every 10 hours,
   only when the refresh token itself is invalidated, the user explicitly
   signs out (which revokes it via `/oauth/revoke_token/`), or stored settings
-  are cleared.
+  are cleared. `ensureFreshOAuth()` also runs before each transfer report
+  while an upload is going. A sign-out during a refresh wins: the new tokens
+  are neither stored nor used, but they are not revoked either.

@@ -1,10 +1,22 @@
 # Changelog
 
-## 1.3.22
+## 1.3.23
 
 #### 🚀 Enhancement
 
 - Added a note with the time left to uploads that take more than an hour, which asks to keep the tab open and the computer awake, and a message when nothing has been sent for two minutes ([#126](https://github.com/brain-bbqs/bbqs-uploader/pull/126))
+
+## 1.3.22
+
+#### 🚀 Enhancement
+
+- Kept the dataset's record of transfer speeds and failed files up to date while an upload runs, so an upload that is interrupted still leaves one behind ([#120](https://github.com/brain-bbqs/bbqs-uploader/pull/120))
+- Named each `sourcedata/raw/.transfer/transfer-<timestamp>.json` report after the start of its upload instead of its end; the time a report was written is in its `updatedAt` field ([#120](https://github.com/brain-bbqs/bbqs-uploader/pull/120))
+
+#### 🐛 Bug Fix
+
+- Fixed a sign-out being undone when the sign-in was being renewed at that moment ([#120](https://github.com/brain-bbqs/bbqs-uploader/pull/120))
+- Stopped counting the uploader's own reports among the files "Already on EMBER" ([#120](https://github.com/brain-bbqs/bbqs-uploader/pull/120))
 
 ## 1.3.21
 
