@@ -18,16 +18,8 @@ import { ensureFreshToken, handleRedirectCallback } from "../../src/lib/oauth";
 import { listRemoteFiles } from "../../src/lib/remote-listing";
 
 vi.mock("../../src/lib/oauth");
-vi.mock("@brain-bbqs/ember-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@brain-bbqs/ember-client")>()),
-  fetchArchiveUser: vi.fn(),
-  listIncomingDandisets: vi.fn(),
-  fetchDraftMetadata: vi.fn(),
-}));
-vi.mock("../../src/lib/remote-listing", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/lib/remote-listing")>()),
-  listRemoteFiles: vi.fn(),
-}));
+vi.mock("@brain-bbqs/ember-client", { spy: true });
+vi.mock("../../src/lib/remote-listing", { spy: true });
 
 const SEEDED_TOKENS: OAuthTokenSet = {
   accessToken: "seeded-access",
@@ -82,10 +74,6 @@ function selectDataset(id: string): void {
 }
 
 beforeAll(async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(() => Promise.reject(new Error("network disabled in test"))),
-  );
   localStorage.setItem(STORAGE_KEY, JSON.stringify({ dandisetId: "000123", oauth: SEEDED_TOKENS }));
   vi.mocked(handleRedirectCallback).mockResolvedValue(null);
   vi.mocked(ensureFreshToken).mockImplementation((tokens) => Promise.resolve(tokens));

@@ -7,10 +7,6 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { bootMain, el, fakeFolderFile, pickFolder } from "./helpers/mainHarness";
 
 beforeAll(async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(() => Promise.reject(new Error("network disabled in test"))),
-  );
   await bootMain("?test&remote_listing=0");
   await vi.waitFor(() => {
     expect(el("remote-banner").hidden).toBe(false);

@@ -8,10 +8,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { bootMain, el, fakeFolderFile, pickFolder, selectOnly } from "./helpers/mainHarness";
 import { simulateProgress } from "../../src/lib/mock-upload";
 
-vi.mock("../../src/lib/mock-upload", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/lib/mock-upload")>()),
-  simulateProgress: vi.fn(),
-}));
+vi.mock("../../src/lib/mock-upload", { spy: true });
 
 function rows(): HTMLLIElement[] {
   return Array.from(document.querySelectorAll<HTMLLIElement>("#file-list .file-item"));
@@ -22,10 +19,6 @@ function badgeOf(row: HTMLLIElement): HTMLSpanElement {
 }
 
 beforeAll(async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(() => Promise.reject(new Error("network disabled in test"))),
-  );
   // Freeze the clock so the failed/instant phases record 0-duration (0 MBps) timing stats.
   vi.spyOn(performance, "now").mockReturnValue(12_345);
   vi.mocked(simulateProgress).mockImplementation(async (totalBytes, _durationMs, _signal, onProgress) => {

@@ -1,25 +1,12 @@
-import { test, expect, type Route } from "@playwright/test";
-import { API, seedSignedIn } from "./helpers/auth";
-import { mockUploadApi } from "./helpers/api-mock";
+import { test, expect } from "@playwright/test";
+import { seedSignedIn } from "./helpers/auth";
+import { mockExistingAsset, mockUploadApi } from "./helpers/api-mock";
 import { dropFile } from "./helpers/drop";
 
 test("tracks overall progress and per-outcome counts across a mixed batch", async ({ page }) => {
   await mockUploadApi(page, { partSize: 16 });
   // clip.mp4 already exists (replaced via PUT); other.bin does not (created via POST).
-  await page.route(`${API}/dandisets/000123/versions/draft/assets/?path=*`, (route: Route) => {
-    const url = new URL(route.request().url());
-    const path = url.searchParams.get("path");
-    if (path === "sourcedata/raw/dataset/clip.mp4") {
-      return route.fulfill({ json: { results: [{ asset_id: "existing-1", path }], next: null } });
-    }
-    return route.fulfill({ json: { results: [], next: null } });
-  });
-  await page.route(`${API}/dandisets/000123/versions/draft/assets/existing-1/`, (route: Route) => {
-    if (route.request().method() === "PUT") {
-      return route.fulfill({ json: { asset_id: "existing-1", path: "sourcedata/raw/dataset/clip.mp4" } });
-    }
-    return route.continue();
-  });
+  await mockExistingAsset(page, "sourcedata/raw/dataset/clip.mp4");
 
   await seedSignedIn(page);
   await page.goto("/");

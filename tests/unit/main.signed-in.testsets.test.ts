@@ -16,16 +16,7 @@ import { STORAGE_KEY } from "../../src/lib/settings";
 import { ensureFreshToken, handleRedirectCallback } from "../../src/lib/oauth";
 
 vi.mock("../../src/lib/oauth");
-vi.mock("@brain-bbqs/ember-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@brain-bbqs/ember-client")>()),
-  fetchArchiveUser: vi.fn(),
-  listIncomingDandisets: vi.fn(),
-  fetchDraftMetadata: vi.fn(),
-}));
-vi.mock("../../src/lib/remote-listing", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/lib/remote-listing")>()),
-  listRemoteFiles: vi.fn(),
-}));
+vi.mock("@brain-bbqs/ember-client", { spy: true });
 
 const SEEDED_TOKENS: OAuthTokenSet = {
   accessToken: "seeded-access",
@@ -38,10 +29,6 @@ function storedSettings(): StoredArchiveSettings {
 }
 
 beforeAll(async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(() => Promise.reject(new Error("network disabled in test"))),
-  );
   localStorage.setItem(STORAGE_KEY, JSON.stringify({ oauth: SEEDED_TOKENS }));
   vi.mocked(handleRedirectCallback).mockResolvedValue(null);
   vi.mocked(ensureFreshToken).mockRejectedValue(new Error("refresh endpoint down"));

@@ -9,10 +9,7 @@ import { createHashPool } from "../../src/lib/hash-pool";
 import { uploadFile } from "../../src/ui/processFile";
 
 vi.mock("../../src/lib/hash-pool");
-vi.mock("../../src/ui/processFile", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/ui/processFile")>()),
-  uploadFile: vi.fn(),
-}));
+vi.mock("../../src/ui/processFile", { spy: true });
 
 const FILES = ["done.bin", "failed.bin", "empty.bin", "notes.tmp", "private.tmp", "private.mp4"];
 
@@ -51,10 +48,6 @@ async function uploadAll(): Promise<void> {
 }
 
 beforeAll(async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(() => Promise.reject(new Error("network disabled in test"))),
-  );
   vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
   vi.mocked(createHashPool).mockReturnValue({ hash: () => Promise.resolve("etag") });
   vi.mocked(uploadFile).mockImplementation(async (_row, file, _path, _cfg, _active, job) => {

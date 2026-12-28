@@ -22,20 +22,9 @@ import { createOrReplaceAsset, findExistingAsset, uploadBlob } from "../../src/l
 vi.mock("../../src/lib/oauth");
 vi.mock("../../src/lib/hash-pool");
 vi.mock("../../src/lib/upload-pipeline");
-vi.mock("@brain-bbqs/ember-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@brain-bbqs/ember-client")>()),
-  fetchArchiveUser: vi.fn(),
-  listIncomingDandisets: vi.fn(),
-  fetchDraftMetadata: vi.fn(),
-}));
-vi.mock("../../src/lib/remote-listing", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/lib/remote-listing")>()),
-  listRemoteFiles: vi.fn(),
-}));
-vi.mock("../../src/lib/transfer-report", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/lib/transfer-report")>()),
-  uploadTransferReport: vi.fn(),
-}));
+vi.mock("@brain-bbqs/ember-client", { spy: true });
+vi.mock("../../src/lib/remote-listing", { spy: true });
+vi.mock("../../src/lib/transfer-report", { spy: true });
 
 const TOKENS: OAuthTokenSet = {
   accessToken: "access",
@@ -76,10 +65,6 @@ function badges(...names: string[]): (string | null)[] {
 }
 
 beforeAll(async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(() => Promise.reject(new Error("network disabled in test"))),
-  );
   Object.defineProperty(navigator, "hardwareConcurrency", { value: 2, configurable: true });
   localStorage.setItem(STORAGE_KEY, JSON.stringify({ dandisetId: "000123", oauth: TOKENS }));
 

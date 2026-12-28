@@ -45,10 +45,6 @@ function dirChildren(li: HTMLLIElement): HTMLUListElement {
 }
 
 beforeAll(async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(() => Promise.reject(new Error("network disabled in test"))),
-  );
   await bootMain("?test&remote_listing=3");
   // remote_listing with nothing staged auto-opens the read-only browse; let it settle so staging
   // replaces a finished render instead of racing it.

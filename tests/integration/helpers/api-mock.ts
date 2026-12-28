@@ -57,3 +57,23 @@ export async function mockUploadApi(page: Page, { partSize = 32 }: MockUploadApi
     return route.continue();
   });
 }
+
+/**
+ * Puts an asset at `path`, on top of `mockUploadApi`, so that an upload to that path has to replace it.
+ * Returns the list that fills with what the page sends to do so.
+ */
+export async function mockExistingAsset(page: Page, path: string): Promise<unknown[]> {
+  const replacements: unknown[] = [];
+  const asset = { asset_id: "existing-1", path };
+  await page.route(`${API}/dandisets/000123/versions/draft/assets/?path=*`, (route: Route) => {
+    // As the archive does, this finds every path that starts with the one asked for.
+    const asked = new URL(route.request().url()).searchParams.get("path")!;
+    return route.fulfill({ json: { results: path.startsWith(asked) ? [asset] : [], next: null } });
+  });
+  await page.route(`${API}/dandisets/000123/versions/draft/assets/existing-1/`, (route: Route) => {
+    if (route.request().method() !== "PUT") return route.abort();
+    replacements.push(route.request().postDataJSON());
+    return route.fulfill({ json: asset });
+  });
+  return replacements;
+}

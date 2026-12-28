@@ -18,16 +18,8 @@ import { ensureFreshToken, handleRedirectCallback } from "../../src/lib/oauth";
 import { listRemoteFiles } from "../../src/lib/remote-listing";
 
 vi.mock("../../src/lib/oauth");
-vi.mock("@brain-bbqs/ember-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@brain-bbqs/ember-client")>()),
-  fetchArchiveUser: vi.fn(),
-  listIncomingDandisets: vi.fn(),
-  fetchDraftMetadata: vi.fn(),
-}));
-vi.mock("../../src/lib/remote-listing", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/lib/remote-listing")>()),
-  listRemoteFiles: vi.fn(),
-}));
+vi.mock("@brain-bbqs/ember-client", { spy: true });
+vi.mock("../../src/lib/remote-listing", { spy: true });
 
 const SEEDED_TOKENS: OAuthTokenSet = {
   accessToken: "seeded-access",
@@ -65,10 +57,6 @@ function rowTitles(): string[] {
 
 beforeAll(async () => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(() => Promise.reject(new Error("network disabled in test"))),
-  );
   localStorage.setItem(STORAGE_KEY, JSON.stringify({ dandisetId: "000123", oauth: SEEDED_TOKENS }));
   vi.mocked(handleRedirectCallback).mockResolvedValue(null);
   vi.mocked(ensureFreshToken).mockImplementation((tokens) => Promise.resolve(tokens));
@@ -221,10 +209,23 @@ describe("real archive listings", () => {
     });
   });
 
+  it("asks with a renewed access token when the former one has run out", async () => {
+    vi.mocked(ensureFreshToken).mockResolvedValueOnce({ ...SEEDED_TOKENS, accessToken: "renewed-access" });
+    const call = await listingCallAfter(() => el("remote-recheck-btn").click());
+    expect(listRemoteFiles).toHaveBeenLastCalledWith(expect.objectContaining({ accessToken: "renewed-access" }));
+    call.resolve(new Map());
+    await vi.waitFor(() => {
+      expect(el("remote-banner-title").textContent).toBe("Nothing uploaded yet");
+    });
+  });
+
   it("skips the archive check while Compare with EMBER is off, and checks the next folder again", async () => {
+    const underWay = await listingCallAfter(() => el("remote-recheck-btn").click());
     const toggle = el<HTMLInputElement>("remote-check-toggle");
     toggle.checked = false;
     toggle.dispatchEvent(new Event("change"));
+    underWay.resolve(new Map([["sourcedata/raw/staged/x.bin", 5]])); // too late to count
+    await settle();
     expect(el("remote-banner").hidden).toBe(true);
 
     const callsBefore = listingCalls.length;
