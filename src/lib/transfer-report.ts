@@ -62,14 +62,17 @@ export interface FileTransferStats {
   status: UploadOutcome | "pending";
 }
 
-// Bump on any breaking shape change, and update the schema's matching `const` alongside it, so a
-// reader can tell historical report instances apart. A major bump gets a `.v2.` file with its own
-// `$id` next to the `.v1.` one, which stays published for the reports written with it. Not tied to
-// the uploader app's own package.json version.
-export const TRANSFER_REPORT_SCHEMA_VERSION = "1.0.0";
+// Bump whenever the shape changes, and add the new version to the schema's list alongside it, so a
+// reader can tell historical report instances apart. A major bump (a breaking change) gets a `.v2.`
+// file with its own `$id` next to the `.v1.` one, which stays published for the reports written with
+// it. Not tied to the app's own version, which is in `appVersion`.
+export const TRANSFER_REPORT_SCHEMA_VERSION = "1.1.0";
 
 export interface TransferReport {
   schemaVersion: typeof TRANSFER_REPORT_SCHEMA_VERSION;
+  // Of the page that wrote the report. A tab keeps the version it was opened with, so this can be an
+  // older one than was online at the time.
+  appVersion: string;
   dandisetId: string;
   sessionStartedAt: string;
   updatedAt: string;

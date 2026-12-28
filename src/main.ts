@@ -1304,6 +1304,7 @@ function settledFiles(): number {
 function buildTransferReport(dandisetId: string, startedAt: string): TransferReport {
   return {
     schemaVersion: TRANSFER_REPORT_SCHEMA_VERSION,
+    appVersion: __APP_VERSION__,
     dandisetId,
     sessionStartedAt: startedAt,
     updatedAt: new Date().toISOString(),
