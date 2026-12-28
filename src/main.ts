@@ -1000,11 +1000,14 @@ function showDandisetSingle(dataset: IncomingDandiset): void {
 
 // Populates the dandiset picker (dropdown or single-dataset text) from a resolved list of
 // datasets, shared by the real signed-in fetch and the "?test&num_datasets=N" debug override.
-function applyDatasetList(datasets: IncomingDandiset[]): void {
+function applyDatasetList(datasets: IncomingDandiset[], unverified = 0): void {
   currentDatasets = datasets;
   if (!datasets.length) {
+    // A check that could not be made is not a "no", and asking for access would not help.
     setDandisetPlaceholder(
-      "You have not been added to any direct-upload datasets; please reach out to EMBER/BBQS admins to request this.",
+      unverified > 0
+        ? "Could not check who owns your incoming datasets; datasets that cannot be checked are never offered. Please reload the page in a few minutes."
+        : "You have not been added to any direct-upload datasets; please reach out to the BBQS data ingest task force to request this.",
     );
     return;
   }
@@ -1058,10 +1061,10 @@ async function refreshDandisetOptions(): Promise<void> {
   void refreshIdentity(els, () => fetchArchiveUser(currentConfig()));
   setDandisetPlaceholder("Loading your incoming datasets…");
   try {
-    // Candidates whose admin check could not complete are left out without a console warning;
-    // the result's `unverified` count is not surfaced in the picker yet.
-    const { datasets } = await listIncomingDandisets(currentConfig(), { onUnverified: () => {} });
-    applyDatasetList(datasets);
+    // Candidates whose owner check could not complete are left out without a console warning;
+    // the picker says so when that leaves it nothing to offer.
+    const { datasets, unverified } = await listIncomingDandisets(currentConfig(), { onUnverified: () => {} });
+    applyDatasetList(datasets, unverified);
   } catch {
     setDandisetPlaceholder("Could not load your datasets");
   }

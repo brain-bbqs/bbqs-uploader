@@ -1,5 +1,5 @@
 import { test, expect, type Route } from "@playwright/test";
-import { stubAdminCheck, stubDraftMetadata } from "@brain-bbqs/test-utils/playwright";
+import { stubTaskForceCheck, stubDraftMetadata } from "@brain-bbqs/test-utils/playwright";
 import { API, seedSignedIn } from "./helpers/auth";
 import { mockUploadApi } from "./helpers/api-mock";
 import { dropFile } from "./helpers/drop";
@@ -12,7 +12,7 @@ test("sends the whole folder to a dataset that has none of it, although the form
   const datasets = ["000123", "000456"];
   const added: string[] = [];
   await seedSignedIn(page);
-  await stubAdminCheck(page, "000456");
+  await stubTaskForceCheck(page, "000456");
   await stubDraftMetadata(page, "000456");
   await mockUploadApi(page);
   await page.route(`${API}/dandisets/?user=me&embargoed=true&page_size=1000`, (route: Route) =>

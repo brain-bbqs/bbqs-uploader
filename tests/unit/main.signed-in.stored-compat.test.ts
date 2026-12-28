@@ -6,12 +6,12 @@
 import "fake-indexeddb/auto";
 import { beforeAll, describe, expect, it, vi, type MockInstance } from "vitest";
 import { jsonResponse, routeFetch, type FetchRouter } from "@brain-bbqs/test-utils/vitest";
+import { TASK_FORCE_URL } from "@brain-bbqs/ember-client";
 import { bootMain, el } from "./helpers/mainHarness";
 
 const STORED_BEFORE_THE_MOVE =
   '{"dandisetId":"000456","oauth":{"accessToken":"seeded-access","refreshToken":"seeded-refresh","expiresAt":1000}}';
 const API = "https://api-dandi.emberarchive.org/api";
-const ADMIN_CHECK = "https://uploader-codycbakerphd.pythonanywhere.com/admin-owned/";
 
 let fetchMock: FetchRouter;
 let warnSpy: MockInstance;
@@ -41,9 +41,10 @@ beforeAll(async () => {
         }),
     },
     {
-      match: (url) => url.startsWith(ADMIN_CHECK),
-      respond: (url) => (url.endsWith("000789") ? jsonResponse({}, 503) : jsonResponse({ adminOwned: true })),
+      match: (url) => url.endsWith("/users/"),
+      respond: (url) => (url.includes("000789") ? jsonResponse({}, 503) : jsonResponse([{ username: "a-member" }])),
     },
+    { match: TASK_FORCE_URL, respond: () => jsonResponse({ members: ["a-member"] }) },
     {
       match: `${API}/dandisets/000456/versions/draft/`,
       respond: () => jsonResponse({ description: "Ordinary data." }),
@@ -86,20 +87,22 @@ describe("a sign-in stored before the move to @brain-bbqs/ember-client", () => {
     expect(Object.keys(localStorage)).toEqual(["bbqs-uploader.settings.v1"]);
   });
 
-  it("calls the archive with the refreshed token, and the admin check with none", async () => {
+  it("calls the archive with the refreshed token, and reads the task force list with none", async () => {
     await vi.waitFor(() => {
       expect(el("oauth-username").textContent).toBe("jdoe");
     });
     expect(el("oauth-avatar").textContent).toBe("JD");
-    for (const call of [...fetchMock.callsTo("/users/me/"), ...fetchMock.callsTo("/dandisets/?user=me")]) {
+    const owners = fetchMock.calls.filter((call) => /\/dandisets\/\d+\/users\/$/.test(call.url));
+    expect(owners).toHaveLength(3);
+    for (const call of [...fetchMock.callsTo("/users/me/"), ...fetchMock.callsTo("/dandisets/?user=me"), ...owners]) {
       expect(headersOf(call).Authorization).toBe("Bearer refreshed-access");
     }
-    const adminChecks = fetchMock.callsTo("/admin-owned/");
-    expect(adminChecks).toHaveLength(3);
-    for (const call of adminChecks) expect(call.init).toBe(undefined);
+    const lists = fetchMock.callsTo(TASK_FORCE_URL);
+    expect(lists).toHaveLength(1);
+    expect(lists[0].init).toBe(undefined);
   });
 
-  it("restores the remembered dataset, leaving out the one whose admin check failed without a warning", async () => {
+  it("restores the remembered dataset, leaving out the one whose owner check failed without a warning", async () => {
     const select = el<HTMLSelectElement>("dandiset-id");
     await vi.waitFor(() => {
       expect(select.hidden).toBe(false);

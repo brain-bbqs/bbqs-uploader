@@ -61,52 +61,33 @@ Also keep an eye on:
   something that could be compromised upstream and ship code that reads
   `localStorage`; don't add one without a reason.
 
-## The admin-owned dandiset check calls a third party, but without our token
+## The task force check reads a public list, without our token
 
 `listIncomingDandisets` (from `@brain-bbqs/ember-client`, called by the
-dataset picker in `src/main.ts`) calls a companion service
-(not part of this repo, currently hosted on PythonAnywhere) to check whether
-a BBQS/EMBER admin co-owns an "Incoming: " dandiset, once per candidate
-dandiset on every load of the picker.
+dataset picker in `src/main.ts`) offers an "Incoming: " dandiset only if a
+member of the data ingest task force co-owns it. On every load of the picker
+it reads two things:
 
-That call carries **no credentials of ours**, and it must stay that way. The
-service reads the dandiset's owner list from DANDI with its own API key and
-intersects it with the admin roster it holds server-side, rather than
-borrowing the caller's token to do the read. So the request is a bare
-unauthenticated `GET` of a public dandiset identifier, and the signed-in
-user's OAuth token still only ever goes to DANDI itself.
+- **Who the members are**, from
+  [`data-ingest-task-force.json`](https://github.com/brain-bbqs/bbqs-web-components/blob/main/data-ingest-task-force.json)
+  on `main` of bbqs-web-components, through `raw.githubusercontent.com`. The
+  file is public on purpose, and the request carries **no credentials of
+  ours**. It must stay that way: the signed-in user's token is for the archive
+  alone. `tests/unit/dandisets.test.ts` pins that, as does the
+  package's own suite.
+- **Who owns each candidate**, from the archive itself, with the user's token.
+  The archive tells an owner who the other owners are, embargoed or not.
 
-An earlier version of this check did forward the user's live access token to
-that host on every picker load, which put a credential capable of acting as
-the signed-in user on a machine this repo doesn't control. Do not reintroduce
-that: if the service ever needs to know something it can't resolve with its
-own credentials, change the service, not the header. `tests/unit/dandisets.test.ts`
-pins the absence of the `Authorization` header on this call, as does the
-package's own suite.
-
-What the design does concentrate is credential custody on the service side:
-alongside the roster, that host now stores a long-lived DANDI API key, which
-is more powerful than any single user's token, and the account behind it needs
-enough read access to see the owner list of every sanctioned "Incoming: "
-dandiset (embargoed ones are invisible to non-owners, so in practice that
-means an archive superuser or an account co-owning them). That's a deliberate
-trade of many transient user tokens transiting a third party for one stored
-credential the admins own and can rotate on their own schedule. Before
-pointing this at a different or newly-deployed instance of that service,
-confirm it is served over HTTPS, that it does not log its API key, the roster,
-or the owner lists it reads, and that the key belongs to an account whose only
-job is this check.
-
-The residual leak is small and non-identifying: because the endpoint is
-unauthenticated, anyone can ask whether a given dandiset identifier is
-BBQS-sanctioned. That reveals nothing about who the admins are (the whole
-point of PR #65), grants no access to embargoed content, and is rate-limited
-service-side.
+The list is data, not code: it is parsed as JSON, its names are only compared
+with the owners', and they are never rendered. It can be changed by whoever can
+merge to that repository, whose packages this app already runs. If the list or
+the owners cannot be read, the check fails closed: the dandiset is not offered,
+and if that leaves none, the picker says that the check could not be made.
 
 This is also not a hard access-control boundary even when working correctly:
 real upload authorization is still enforced entirely by DANDI's own dandiset
-ownership permissions. The service's `adminOwned` answer only curates what
-this app's picker shows; it grants no capability on its own.
+ownership permissions. The check only curates what this app's picker shows; it
+grants no capability on its own.
 
 ## Handling a "clear text storage" alert on a new credential
 

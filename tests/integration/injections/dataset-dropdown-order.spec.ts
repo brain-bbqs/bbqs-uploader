@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { seedTheme, stubAdminCheck } from "@brain-bbqs/test-utils/playwright";
+import { seedTheme, stubTaskForceCheck } from "@brain-bbqs/test-utils/playwright";
 import { STORAGE_KEY, THEME_KEY } from "../../../src/lib/settings";
 import { EMBER_INSTANCE } from "@brain-bbqs/ember-client";
 
@@ -36,7 +36,7 @@ test.describe("dataset dropdown ordering", () => {
       }),
     );
     for (const identifier of ["000100", "000200", "000300"]) {
-      await stubAdminCheck(page, identifier);
+      await stubTaskForceCheck(page, identifier);
     }
   });
 
