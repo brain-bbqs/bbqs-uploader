@@ -26,11 +26,11 @@ let fileCounter = 0;
 export function queueFileRow(
   container: HTMLUListElement,
   file: File,
-  relativePath: string,
+  relativeDir: string,
   withCheckbox = false,
 ): { row: FileRow; path: string } {
   const id = `file-${fileCounter++}`;
-  const prefix = [REMOTE_DIR, ...relativePath.split("/").filter(Boolean)].join("/");
+  const prefix = [REMOTE_DIR, ...relativeDir.split("/").filter(Boolean)].join("/");
   const path = sanitizePath(prefix, sanitizeFilename(file.name));
   const row = createFileRow(container, file, id, path, withCheckbox);
   return { row, path };

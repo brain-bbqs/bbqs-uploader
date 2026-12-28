@@ -155,6 +155,6 @@ describe("main.ts boot", () => {
     expect(el("remote-banner").hidden).toBe(true);
     expect(el("dest-root").hidden).toBe(true);
     expect(document.querySelectorAll(".browse")).toHaveLength(0);
-    expect(el<HTMLInputElement>("expand-depth").max).toBe("0");
+    expect(el<HTMLInputElement>("reveal-count").max).toBe("0");
   });
 });

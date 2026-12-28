@@ -130,7 +130,7 @@ test("folders the archive already holds in full start collapsed; the slider re-e
   await expect(freshToggle).toHaveAttribute("aria-expanded", "true");
 
   // The slider means "show me this many files", so moving it re-expands the collapsed folder.
-  await page.locator("#expand-depth").fill("3");
+  await page.locator("#reveal-count").fill("3");
   await expect(doneToggle).toHaveAttribute("aria-expanded", "true");
 });
 

@@ -12,7 +12,7 @@ interface FilePayload {
 /**
  * Stages file(s) through the dropzone's folder chooser. The dropzone only accepts base folders,
  * so the given payloads/paths are materialized into a fresh temp directory and that directory is
- * picked; the base folder's own name is kept as the first segment of every relativePath, so the
+ * picked; the base folder's own name is kept as the first segment of every relativeDir, so the
  * staged files come out under "dataset/" (the fixed folder name below). On-disk paths are
  * copied with their mtimes preserved, so checksum-cache keys survive the round-trip. Returns that
  * directory, for tests that change a file after it was picked.

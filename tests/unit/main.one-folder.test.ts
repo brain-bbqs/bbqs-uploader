@@ -138,7 +138,7 @@ describe("one folder at a time", () => {
     await pick(folderOf("second", 300));
     await finishDrawing();
     expect(shown()).toEqual(just("second", 300));
-    expect(el<HTMLInputElement>("expand-depth").max).toBe("300");
+    expect(el<HTMLInputElement>("reveal-count").max).toBe("300");
   });
 
   it("replaces a folder that is staged just the same", async () => {

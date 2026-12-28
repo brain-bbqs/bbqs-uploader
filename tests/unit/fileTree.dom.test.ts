@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { clearSeeAll, renderFileTree, setRevealCount, yieldToMain } from "../../src/ui/fileTree";
-import type { DroppedFile } from "../../src/lib/fileTree";
+import type { DroppedFile } from "../../src/lib/file-tree";
 
 function fakeFile(name: string): File {
   return new File(["x"], name);
@@ -42,7 +42,7 @@ function seeAllButton(root: HTMLUListElement, name: string): HTMLButtonElement {
 function files(folder: string, count: number): DroppedFile[] {
   return Array.from({ length: count }, (_, i) => ({
     file: fakeFile(`${folder}-${i}.txt`),
-    relativePath: folder,
+    relativeDir: folder,
   }));
 }
 
@@ -59,7 +59,7 @@ describe("renderFileTree", () => {
     // to the event loop at least once mid-render and still produce every row.
     const entries: DroppedFile[] = Array.from({ length: 301 }, (_, i) => ({
       file: fakeFile(`f${i}.txt`),
-      relativePath: `dir${String(i).padStart(3, "0")}`,
+      relativeDir: `dir${String(i).padStart(3, "0")}`,
     }));
     const { dirs } = await renderFileTree(root, entries);
     expect(dirs.size).toBe(301);
@@ -68,7 +68,7 @@ describe("renderFileTree", () => {
 
   it("places top-level (non-nested) files directly in the root list, no dir wrapper", async () => {
     const root = document.createElement("ul");
-    const entries: DroppedFile[] = [{ file: fakeFile("a.txt"), relativePath: "" }];
+    const entries: DroppedFile[] = [{ file: fakeFile("a.txt"), relativeDir: "" }];
     const { targets } = await renderFileTree(root, entries);
     expect(targets.get(entries[0].file)).toBe(root);
     expect(root.querySelectorAll(".dir-item")).toHaveLength(0);
@@ -79,7 +79,7 @@ describe("renderFileTree", () => {
     const toggled: [string, boolean][] = [];
     const { dirs } = await renderFileTree(
       root,
-      [{ file: fakeFile("deep.txt"), relativePath: "outer/inner" }],
+      [{ file: fakeFile("deep.txt"), relativeDir: "outer/inner" }],
       (dirPath, checked) => toggled.push([dirPath, checked]),
     );
 
@@ -149,7 +149,7 @@ describe("setRevealCount", () => {
 
   it("treats the root list's own top-level files as the first directory in the cycle", async () => {
     const root = document.createElement("ul");
-    await renderWithRows(root, [{ file: fakeFile("top.txt"), relativePath: "" }, ...files("folder", 5)]);
+    await renderWithRows(root, [{ file: fakeFile("top.txt"), relativeDir: "" }, ...files("folder", 5)]);
 
     setRevealCount(root, 1);
     expect(visibleFileNames(root)).toEqual(["top.txt"]);
@@ -159,8 +159,8 @@ describe("setRevealCount", () => {
     const root = document.createElement("ul");
     await renderWithRows(root, [
       ...files("outer", 2),
-      { file: fakeFile("inner-0.txt"), relativePath: "outer/inner" },
-      { file: fakeFile("inner-1.txt"), relativePath: "outer/inner" },
+      { file: fakeFile("inner-0.txt"), relativeDir: "outer/inner" },
+      { file: fakeFile("inner-1.txt"), relativeDir: "outer/inner" },
     ]);
 
     setRevealCount(root, 2);
@@ -224,8 +224,8 @@ describe("setRevealCount", () => {
     await renderWithRows(root, [
       ...files("a", 4),
       ...files("b", 4),
-      { file: fakeFile("inner-0.txt"), relativePath: "a/inner" },
-      { file: fakeFile("inner-1.txt"), relativePath: "a/inner" },
+      { file: fakeFile("inner-0.txt"), relativeDir: "a/inner" },
+      { file: fakeFile("inner-1.txt"), relativeDir: "a/inner" },
     ]);
 
     // Round-robin over a, inner, b (breadth-first) with 3 slots: one file each.
@@ -255,7 +255,7 @@ describe("setRevealCount", () => {
 
   it("clearSeeAll returns opened folders to their share of the budget on the next reveal pass", async () => {
     const root = document.createElement("ul");
-    await renderWithRows(root, [{ file: fakeFile("top.txt"), relativePath: "" }, ...files("a", 3), ...files("b", 3)]);
+    await renderWithRows(root, [{ file: fakeFile("top.txt"), relativeDir: "" }, ...files("a", 3), ...files("b", 3)]);
 
     setRevealCount(root, 0);
     seeAllButton(root, "a").click();
@@ -272,8 +272,8 @@ describe("setRevealCount", () => {
   it("labels the root list's own '[see all files]' link without a folder name", async () => {
     const root = document.createElement("ul");
     await renderWithRows(root, [
-      { file: fakeFile("top-0.txt"), relativePath: "" },
-      { file: fakeFile("top-1.txt"), relativePath: "" },
+      { file: fakeFile("top-0.txt"), relativeDir: "" },
+      { file: fakeFile("top-1.txt"), relativeDir: "" },
     ]);
 
     setRevealCount(root, 1);

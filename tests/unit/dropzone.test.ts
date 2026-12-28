@@ -138,8 +138,8 @@ describe("initDropzone browse wiring", () => {
     expect(acceptedFolder(onFolder)).toEqual({
       folderName: "myfolder",
       entries: [
-        { file: top, relativePath: "myfolder" },
-        { file: nested, relativePath: "myfolder/sub" },
+        { file: top, relativeDir: "myfolder" },
+        { file: nested, relativeDir: "myfolder/sub" },
       ],
     });
     expect(folderInput.value).toBe("");
@@ -153,7 +153,7 @@ describe("initDropzone browse wiring", () => {
     const inGit = withRelativePath(new File(["x"], "config"), "base/data/.git/config");
     setInputFiles(folderInput, [keep, junk, cached, inGit]);
     folderInput.dispatchEvent(new Event("change"));
-    expect(acceptedFolder(onFolder).entries).toEqual([{ file: keep, relativePath: "base/data" }]);
+    expect(acceptedFolder(onFolder).entries).toEqual([{ file: keep, relativeDir: "base/data" }]);
   });
 
   it("rejects a picked folder whose every file is filtered out", () => {
@@ -172,7 +172,7 @@ describe("initDropzone browse wiring", () => {
     const loose = new File(["x"], "clip.mp4");
     setInputFiles(folderInput, [loose]);
     folderInput.dispatchEvent(new Event("change"));
-    expect(acceptedFolder(onFolder)).toEqual({ folderName: "", entries: [{ file: loose, relativePath: "" }] });
+    expect(acceptedFolder(onFolder)).toEqual({ folderName: "", entries: [{ file: loose, relativeDir: "" }] });
   });
 });
 
@@ -190,7 +190,7 @@ describe("initDropzone drag & drop", () => {
     await vi.waitFor(() => expect(onFolder).toHaveBeenCalled());
     const folder = acceptedFolder(onFolder);
     expect(folder.folderName).toBe("session1");
-    expect(folder.entries.map((e) => [e.relativePath, e.file.name].filter(Boolean).join("/"))).toEqual([
+    expect(folder.entries.map((e) => [e.relativeDir, e.file.name].filter(Boolean).join("/"))).toEqual([
       "session1/clip.mp4",
       "session1/sub/trace.csv",
     ]);
@@ -375,7 +375,7 @@ describe("initDropzone drag & drop", () => {
     await vi.waitFor(() => expect(onFolder).toHaveBeenCalled());
     const folder = acceptedFolder(onFolder);
     expect(folder.folderName).toBe("");
-    expect(folder.entries.map((e) => [e.relativePath, e.file.name].filter(Boolean).join("/"))).toEqual([
+    expect(folder.entries.map((e) => [e.relativeDir, e.file.name].filter(Boolean).join("/"))).toEqual([
       "a.txt",
       "sub/b.txt",
     ]);

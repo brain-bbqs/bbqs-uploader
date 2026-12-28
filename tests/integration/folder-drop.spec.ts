@@ -29,9 +29,9 @@ test("recursive folder selection derives sourcedata/raw paths and skips .git", a
   // The slider now ranges over the total number of dropped files (1 here), and defaults to
   // revealing everything since 1 is within the default reveal count (30). The ruler's quarter
   // labels dedupe down to just "0" and "1" for a single-file drop.
-  await expect(page.locator("#expand-depth")).toHaveAttribute("max", "1");
-  expect(await page.locator("#expand-depth").inputValue()).toBe("1");
-  await expect(page.locator("#expand-depth-ticks .tick-label")).toHaveCount(2);
+  await expect(page.locator("#reveal-count")).toHaveAttribute("max", "1");
+  expect(await page.locator("#reveal-count").inputValue()).toBe("1");
+  await expect(page.locator("#reveal-count-ticks .tick-label")).toHaveCount(2);
 });
 
 test("recursive folder selection skips device-specific hidden files like .DS_Store", async ({ page }) => {
@@ -67,7 +67,7 @@ test("recursive folder selection skips Python cache files and folders", async ({
   await expect(page.locator("#file-list .file-item")).toHaveCount(1);
 });
 
-test("a folder containing an empty file still reveals every other file and the expand slider", async ({ page }) => {
+test("a folder containing an empty file still shows every other file and the reveal slider", async ({ page }) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bbqs-upload-empty-"));
   const bigDir = path.join(dir, "bigfolder");
   fs.mkdirSync(bigDir);
@@ -75,7 +75,7 @@ test("a folder containing an empty file still reveals every other file and the e
     fs.writeFileSync(path.join(bigDir, `file-${i}.txt`), String(i));
   }
   // An empty file used to throw synchronously out of the per-entry hashing loop, aborting the
-  // rest of the batch: every row after it stayed hidden and the expand slider never appeared.
+  // rest of the batch: every row after it stayed hidden and the reveal slider never appeared.
   fs.writeFileSync(path.join(bigDir, "empty.txt"), "");
 
   await seedSignedIn(page);
@@ -84,7 +84,7 @@ test("a folder containing an empty file still reveals every other file and the e
 
   await expect(page.locator("#file-list .file-item")).toHaveCount(6);
   await expect(page.locator("#file-list .file-item:visible")).toHaveCount(6);
-  await expect(page.locator("#expand-depth")).toHaveAttribute("max", "6");
+  await expect(page.locator("#reveal-count")).toHaveAttribute("max", "6");
 });
 
 test("the dropzone and its browse link both open the folder picker", async ({ page }) => {
@@ -123,9 +123,9 @@ test("a folder with more than 30 files reveals the first 30 and truncates the re
 
   // All 35 file rows are queued in the DOM, but only the default reveal count (30) is visible;
   // the truncation is signposted by a free "… N more files" placeholder row.
-  await expect(page.locator("#expand-depth")).toHaveAttribute("max", "35");
-  expect(await page.locator("#expand-depth").inputValue()).toBe("30");
-  await expect(page.locator("#expand-depth-bubble")).toHaveText("30 files");
+  await expect(page.locator("#reveal-count")).toHaveAttribute("max", "35");
+  expect(await page.locator("#reveal-count").inputValue()).toBe("30");
+  await expect(page.locator("#reveal-count-bubble")).toHaveText("30 files");
   await expect(page.locator("#file-list .file-item")).toHaveCount(35);
   await expect(page.locator("#file-list .file-item:visible")).toHaveCount(30);
   await expect(page.locator("#file-list .more-files-label")).toHaveText("… 5 more files");
@@ -139,18 +139,18 @@ test("a folder with more than 30 files reveals the first 30 and truncates the re
   await seeAll.click();
   await expect(page.locator("#file-list .file-item:visible")).toHaveCount(35);
   await expect(page.locator("#file-list .more-files")).toHaveCount(0);
-  expect(await page.locator("#expand-depth").inputValue()).toBe("30");
-  await expect(page.locator("#expand-depth-bubble")).toHaveText("30 files");
+  expect(await page.locator("#reveal-count").inputValue()).toBe("30");
+  await expect(page.locator("#reveal-count-bubble")).toHaveText("30 files");
 
   // Moving the slider takes over again, truncating the folder back to the slider's count.
-  await page.locator("#expand-depth").fill("32");
+  await page.locator("#reveal-count").fill("32");
   await expect(page.locator("#file-list .file-item:visible")).toHaveCount(32);
   await expect(page.locator("#file-list .more-files-label")).toHaveText("… 3 more files");
 
   // Dragging the slider to the max reveals every row, drops the placeholder, and the value
   // bubble riding the thumb tracks the new count.
-  await page.locator("#expand-depth").fill("35");
-  await expect(page.locator("#expand-depth-bubble")).toHaveText("35 files");
+  await page.locator("#reveal-count").fill("35");
+  await expect(page.locator("#reveal-count-bubble")).toHaveText("35 files");
   await expect(page.locator("#file-list .file-item:visible")).toHaveCount(35);
   await expect(page.locator("#file-list .more-files")).toHaveCount(0);
 });

@@ -5,9 +5,9 @@
 // variant with the slow-transfer hint.
 import { friendlyEta } from "@brain-bbqs/utils";
 import { sortForHashing } from "../../src/lib/batch-order";
-import type { DroppedFile } from "../../src/lib/fileTree";
+import type { DroppedFile } from "../../src/lib/file-tree";
 import { createLongUploadNote } from "../../src/lib/long-upload";
-import { generateMockDroppedFiles } from "../../src/lib/mockUpload";
+import { generateMockDroppedFiles } from "../../src/lib/mock-upload";
 import { createSelectionModel } from "../../src/lib/selection";
 import { slowTransferMessage, type SlowTransfer } from "../../src/lib/slow-transfer";
 import type { FileRow } from "../../src/ui/fileRow";
@@ -119,9 +119,9 @@ async function renderFiles(list: HTMLUListElement, files: BatchFile[]): Promise<
   const { targets, dirs } = await renderFileTree(list, files);
   const selection = createSelectionModel();
   for (const batchFile of files) {
-    const { file, relativePath } = batchFile;
-    const { row, path } = queueFileRow(targets.get(file)!, file, relativePath, true);
-    const selected = selection.add(file, relativePath, path);
+    const { file, relativeDir } = batchFile;
+    const { row, path } = queueFileRow(targets.get(file)!, file, relativeDir, true);
+    const selected = selection.add(file, relativeDir, path);
     selection.consumeSelected();
     applyRowAppearance(row, selected, false);
     renderState(row, batchFile);

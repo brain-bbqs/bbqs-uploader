@@ -1,7 +1,7 @@
 import type { FilePart } from "@brain-bbqs/ember-client";
 
 // Persistent per-part checksum cache backed by IndexedDB (localStorage is far too small for
-// digest arrays and is synchronous). One record per file keyed by relativePath + name + size +
+// digest arrays and is synchronous). One record per file keyed by relativeDir + name + size +
 // lastModified — browsers expose no absolute path or creation time, so this heuristic identity
 // is the best available; see the verification step in hash-pool.ts for how a stale hit on a
 // changed-but-same-size file is caught before its cached etag is trusted.
@@ -24,8 +24,8 @@ const DEFAULT_MAX_BYTES = 10 * 2 ** 20;
 const FLUSH_EVERY_PARTS = 64;
 
 export interface FileIdentity {
-  /** Folder path from the drop entry, empty for a loose file (see DroppedFile.relativePath). */
-  relativePath: string;
+  /** Folder path from the drop entry, empty for a loose file (see DroppedFile.relativeDir). */
+  relativeDir: string;
   name: string;
   size: number;
   lastModified: number;
@@ -34,7 +34,7 @@ export interface FileIdentity {
 /** Cache key for a file. No absolute path or inode identity exists in the browser, so this is a
  * heuristic: two different files can collide if they share path-in-drop, name, size, and mtime. */
 export function checksumCacheKey(id: FileIdentity): string {
-  return `${id.relativePath}/${id.name}|${id.size}|${id.lastModified}`;
+  return `${id.relativeDir}/${id.name}|${id.size}|${id.lastModified}`;
 }
 
 export interface CachedDigests {

@@ -6,10 +6,10 @@
 import "fake-indexeddb/auto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { bootMain, el, fakeFolderFile, pickFolder, selectOnly } from "./helpers/mainHarness";
-import { simulateProgress } from "../../src/lib/mockUpload";
+import { simulateProgress } from "../../src/lib/mock-upload";
 
-vi.mock("../../src/lib/mockUpload", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/lib/mockUpload")>()),
+vi.mock("../../src/lib/mock-upload", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/lib/mock-upload")>()),
   simulateProgress: vi.fn(),
 }));
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.39
+
+#### 🏠 Internal
+
+- Renamed what no longer went by the right name in the code: the slider that sets how many files are shown, the folder that a file is in, the dataset picker and what belongs to it, and two files ([#141](https://github.com/brain-bbqs/bbqs-uploader/pull/141))
+
 ## 1.3.38
 
 #### 🚀 Enhancement

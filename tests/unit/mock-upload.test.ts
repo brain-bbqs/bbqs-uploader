@@ -6,7 +6,7 @@ import {
   simulateProgress,
   MOCK_FILE_MAX_SIZE,
   MOCK_FILE_MIN_SIZE,
-} from "../../src/lib/mockUpload";
+} from "../../src/lib/mock-upload";
 
 describe("generateMockDroppedFiles", () => {
   it("returns exactly `count` entries", () => {
@@ -46,7 +46,7 @@ describe("generateMockDroppedFiles", () => {
 
   it("nests at least some files under a folder path", () => {
     const entries = generateMockDroppedFiles(50);
-    expect(entries.some((e) => e.relativePath !== "")).toBe(true);
+    expect(entries.some((e) => e.relativeDir !== "")).toBe(true);
   });
 });
 

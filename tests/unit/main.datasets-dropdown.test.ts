@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Boots the real src/main.ts with "?test&num_datasets=3" (signed out) after seeding stored
-// settings, so the dropdown restores the remembered dataset, then drives a selection change
-// through the signed-out connection-check path.
+// settings, so the dropdown restores the remembered dataset, then picks another one while signed
+// out.
 import "fake-indexeddb/auto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { bootMain, el } from "./helpers/mainHarness";
@@ -44,7 +44,7 @@ describe("dataset dropdown with three injected datasets", () => {
     select.value = "-000001";
     select.dispatchEvent(new Event("change"));
 
-    // runConnectionCheck saves synchronously; the OAuth refresh no-ops signed out.
+    // The settings are saved synchronously; the OAuth refresh no-ops signed out.
     expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual({ dandisetId: "-000001" });
     await vi.waitFor(() => {
       expect(el("view-dataset-link").hidden).toBe(true);

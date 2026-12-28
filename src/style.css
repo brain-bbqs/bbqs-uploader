@@ -453,26 +453,26 @@
   display: none;
 }
 
-.expand-control {
+.reveal-control {
   display: flex;
   align-items: center;
   gap: 0.35rem;
   font-size: 0.78rem;
   white-space: nowrap;
 }
-.expand-slider {
+.reveal-slider {
   position: relative;
   display: inline-block;
   width: 220px;
   /* Headroom above for the value bubble, room below for the tick ruler. */
   padding: 1.4rem 0 1.1rem;
 }
-.expand-slider input[type="range"] {
+.reveal-slider input[type="range"] {
   display: block;
   width: 100%;
   margin: 0;
 }
-.expand-bubble {
+.reveal-bubble {
   position: absolute;
   top: 0;
   transform: translateX(-50%);
@@ -485,7 +485,7 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.expand-bubble::after {
+.reveal-bubble::after {
   content: "";
   position: absolute;
   left: 50%;
@@ -495,7 +495,7 @@
   border-top-color: var(--accent);
 }
 /* Inset by half the native thumb width so tick positions line up with thumb-center positions. */
-.expand-ruler {
+.reveal-ruler {
   position: absolute;
   left: 8px;
   right: 8px;
@@ -503,18 +503,18 @@
   height: 1.05rem;
   pointer-events: none;
 }
-.expand-ruler .tick {
+.reveal-ruler .tick {
   position: absolute;
   top: 0;
   width: 1px;
   height: 4px;
   background: var(--border);
 }
-.expand-ruler .tick.major {
+.reveal-ruler .tick.major {
   height: 6px;
   background: var(--muted);
 }
-.expand-ruler .tick-label {
+.reveal-ruler .tick-label {
   position: absolute;
   top: 7px;
   transform: translateX(-50%);

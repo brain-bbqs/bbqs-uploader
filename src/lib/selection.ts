@@ -7,7 +7,7 @@ export type RemoteState = "uploaded" | "changed" | null;
 export interface SelectionFile {
   file: File;
   /** Forward-slash folder path inside the picked base folder (no filename, empty at the root). */
-  relativePath: string;
+  relativeDir: string;
   /** Full sanitized archive path, e.g. "sourcedata/raw/sub-01/clip.mp4". */
   path: string;
   /** The user's include choice; overridden (not erased) while an ignore pattern matches. */
@@ -54,19 +54,19 @@ function globToRegExp(glob: string): RegExp {
 // - "name.ext" / "*.tmp"   -- matched against the filename alone
 // - "scratch/"             -- matched against every folder segment of the file's path
 // - "sub-01/ses-*/ev.csv"  -- containing "/": matched against the full relative path
-export function matchIgnorePattern(patterns: string[], relativePath: string, name: string): string | null {
+export function matchIgnorePattern(patterns: string[], relativeDir: string, name: string): string | null {
   for (const pattern of patterns) {
     if (pattern.endsWith("/")) {
       const re = globToRegExp(pattern.slice(0, -1));
       if (
-        relativePath
+        relativeDir
           .split("/")
           .filter(Boolean)
           .some((seg) => re.test(seg))
       )
         return pattern;
     } else if (pattern.includes("/")) {
-      const full = [relativePath, name].filter(Boolean).join("/");
+      const full = [relativeDir, name].filter(Boolean).join("/");
       if (globToRegExp(pattern).test(full)) return pattern;
     } else if (globToRegExp(pattern).test(name)) {
       return pattern;
@@ -75,9 +75,9 @@ export function matchIgnorePattern(patterns: string[], relativePath: string, nam
   return null;
 }
 
-/** Every ancestor folder path of a file's relativePath, outermost first ("a", "a/b", "a/b/c"). */
-export function ancestorDirPaths(relativePath: string): string[] {
-  const segments = relativePath.split("/").filter(Boolean);
+/** The folders that a file is in, outermost first: "a", "a/b" and "a/b/c" for the relativeDir "a/b/c". */
+export function ancestorDirPaths(relativeDir: string): string[] {
+  const segments = relativeDir.split("/").filter(Boolean);
   const paths: string[] = [];
   let prefix = "";
   for (const seg of segments) {
@@ -89,7 +89,7 @@ export function ancestorDirPaths(relativePath: string): string[] {
 
 export interface SelectionModel {
   /** Adds a file, included for upload unless the user has left it out before (`checked` false). */
-  add(file: File, relativePath: string, path: string, checked?: boolean): SelectionFile;
+  add(file: File, relativeDir: string, path: string, checked?: boolean): SelectionFile;
   get(file: File): SelectionFile | undefined;
   files(): SelectionFile[];
   /**
@@ -132,7 +132,7 @@ export function createSelectionModel(): SelectionModel {
   const isSelected = (f: SelectionFile): boolean => isSelectable(f) && f.checked;
 
   function applyPatternsTo(f: SelectionFile): void {
-    f.ignoredBy = matchIgnorePattern(ignorePatterns, f.relativePath, f.file.name);
+    f.ignoredBy = matchIgnorePattern(ignorePatterns, f.relativeDir, f.file.name);
   }
 
   function forgetRemote(f: SelectionFile): void {
@@ -142,10 +142,10 @@ export function createSelectionModel(): SelectionModel {
   }
 
   return {
-    add(file, relativePath, path, checked = true) {
+    add(file, relativeDir, path, checked = true) {
       const entry: SelectionFile = {
         file,
-        relativePath,
+        relativeDir,
         path,
         checked,
         ignoredBy: null,
@@ -179,7 +179,7 @@ export function createSelectionModel(): SelectionModel {
       const changed: SelectionFile[] = [];
       for (const f of byFile.values()) {
         if (!isSelectable(f)) continue;
-        const inSubtree = dirPath === "" || f.relativePath === dirPath || f.relativePath.startsWith(`${dirPath}/`);
+        const inSubtree = dirPath === "" || f.relativeDir === dirPath || f.relativeDir.startsWith(`${dirPath}/`);
         if (!inSubtree) continue;
         f.deselectedByRemote = false;
         if (f.checked !== checked) {
@@ -229,7 +229,7 @@ export function createSelectionModel(): SelectionModel {
     dirAggregates() {
       const aggregates = new Map<string, DirAggregate>();
       for (const f of byFile.values()) {
-        for (const dirPath of ancestorDirPaths(f.relativePath)) {
+        for (const dirPath of ancestorDirPaths(f.relativeDir)) {
           let agg = aggregates.get(dirPath);
           if (!agg) {
             agg = {
