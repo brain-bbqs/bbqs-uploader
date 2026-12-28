@@ -7,7 +7,7 @@ import "fake-indexeddb/auto";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { bootMain, el } from "./helpers/mainHarness";
 
-// No mock phase that is not slowed down takes longer (see mockUpload.ts).
+// No mock phase that is not slowed down takes longer (see mock-upload.ts).
 const PHASE_MS = 3000;
 
 beforeAll(async () => {

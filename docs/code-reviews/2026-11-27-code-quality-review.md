@@ -285,23 +285,25 @@ None: this is the first review kept at this location.
 
 ### Cleanup
 
-#### CL-1: The file-count slider is still named "expand depth" <a id="cl-1"></a>
+#### CL-1: The file-count slider is still named "expand depth" (`APPLIED`) <a id="cl-1"></a>
 
 - **Location**: ids `expand-depth`, `expand-depth-value`, `expand-depth-bubble`, `expand-depth-ticks` (`index.html:351-353`); `src/ui/elements.ts:73-76`; `updateExpandDepthRange`, `updateExpandBubble`, `expandDepthUpdateScheduled`, `EXPAND_MINOR_TICKS`, `EXPAND_LABEL_STOPS` (`src/main.ts:486-522`, `:1580-1594`); the `.expand-*` classes in `src/style.css`. 35 lines in `src/` and `index.html` in all.
 - **Issue**: the control once set how many nesting levels were open (`CHANGELOG.md:451`). Since 0.0.15 it sets how many file rows are shown (`CHANGELOG.md:379`): its value and maximum are file counts (`src/main.ts:490`, `:1190`), its label is "Files shown", and what it drives is called `setRevealCount` and `DEFAULT_REVEAL_COUNT`. One concept has two names, and one of them is no longer true.
 - **Proposed change**: move the internal names to the reveal vocabulary (`revealCountInput`, `updateRevealRange`, `updateRevealBubble`, `REVEAL_*`). The four ids are used by tests (15 lines in three files) and the classes by the stylesheet, so rename those in the same change, or leave them and say so in `elements.ts`.
 - **Confidence it's safe**: **Medium**. `tsc` checks the identifiers; the ids and classes are strings that only the tests and the eye check.
 - **Verification**: `npm run typecheck && npm test && npm run test:integration`, and `git grep -n -i 'expand-depth\|expandDepth'` is empty.
+- **Applied** as proposed, for the ids and the classes as well.
 
-#### CL-2: `relativePath` holds a folder, not a path to the file <a id="cl-2"></a>
+#### CL-2: `relativePath` holds a folder, not a path to the file (`APPLIED`) <a id="cl-2"></a>
 
 - **Location**: `src/lib/fileTree.ts:3-4`, `src/lib/selection.ts:9-10`, `src/lib/checksum-cache.ts:26-27` (40 uses in `src/`). The same value is called `relativeDir` at `src/ui/dropzone.ts:88` and `src/lib/remote-listing.ts:55`, and `dirPath` in about 20 places.
 - **Issue**: the field is documented as the containing folder with no file name, while the browser's `File.webkitRelativePath`, read in the same module (`src/ui/dropzone.ts:134`), includes the file name. The test harness already uses the name in that other sense: `tests/unit/helpers/mainHarness.ts:10-11` passes `relativePath` as the full `webkitRelativePath`.
 - **Proposed change**: rename the field to `relativeDir` on `DroppedFile`, `SelectionFile` and `FileIdentity`, with the matching parameters. The checksum-cache key is built from the value, not the name (`checksum-cache.ts:36`), so stored caches stay valid.
 - **Confidence it's safe**: **Medium**. `tsc` finds every use in `src/`, but the 40 uses in tests and 6 in stories are not type-checked (NV-2). A missed one shows up as a failing test or a wrong story, not as a compile error. Doing NV-2 first makes this High.
 - **Verification**: `npm run typecheck && npm test && npm run test:integration && npm run build-storybook`.
+- **Applied** as proposed. The test harness keeps the old name where it passes a browser's `webkitRelativePath`, which is the path to the file.
 
-#### CL-3: Names that outlived what they describe <a id="cl-3"></a>
+#### CL-3: Names that outlived what they describe (`APPLIED`) <a id="cl-3"></a>
 
 - **Location and proposed change**:
   - `runConnectionCheck` (`src/main.ts:1467-1473`, one caller at `:1520`) checks no connection. It saves settings, refreshes the token and updates the "View on EMBER" link. The status dot it served was removed (`CHANGELOG.md:406`). Inline its three statements at the call site.
@@ -311,6 +313,7 @@ None: this is the first review kept at this location.
 - **Issue**: each name tells the reader something that is not so, or makes two things look like one.
 - **Confidence it's safe**: **High** for the three renames inside `src/main.ts` and `elements.ts`, which `tsc` checks. Medium for the file renames, which also change `vi.mock` paths and story imports.
 - **Verification**: `npm run typecheck && npm run lint && npm test && npm run test:integration`.
+- **Applied** as proposed, for the "View on EMBER" link as well (`viewDandisetLink`). Two names with "datasets" are left in `src/main.ts`, because they come from elsewhere: a field of the client package's answer, and one of `src/lib/test-overrides.ts`, which is called after the URL parameter `num_datasets`.
 
 #### CL-4: Comments that no longer match the code (`APPLIED`) <a id="cl-4"></a>
 

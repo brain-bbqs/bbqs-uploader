@@ -13,7 +13,7 @@ import {
   renderIgnoreChips,
   renderSelectionSummary,
 } from "../src/ui/selectionView";
-import type { DroppedFile } from "../src/lib/fileTree";
+import type { DroppedFile } from "../src/lib/file-tree";
 import { pageElement, partsOf } from "./utils";
 
 export interface SelectionCardOptions {
@@ -78,10 +78,10 @@ export function buildSelectionTree(opts: SelectionCardOptions): HTMLElement {
   void (async () => {
     const tree = await renderFileTree(list, opts.entries, setSubtreeChecked);
     dirs = tree.dirs;
-    for (const { file, relativePath } of opts.entries) {
-      const { row, path } = queueFileRow(tree.targets.get(file)!, file, relativePath, true);
+    for (const { file, relativeDir } of opts.entries) {
+      const { row, path } = queueFileRow(tree.targets.get(file)!, file, relativeDir, true);
       rowByFile.set(file, row);
-      selection.add(file, relativePath, path);
+      selection.add(file, relativeDir, path);
       row.checkbox!.addEventListener("change", () => {
         selection.setChecked(file, row.checkbox!.checked);
         refresh();

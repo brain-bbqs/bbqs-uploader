@@ -1,5 +1,5 @@
 import { InterruptedError } from "@brain-bbqs/utils";
-import type { DroppedFile } from "./fileTree";
+import type { DroppedFile } from "./file-tree";
 
 /** Bounds for the "?test&mock_upload=N" live test injection's fake file sizes (see docs/README.md). */
 export const MOCK_FILE_MIN_SIZE = 10 * 1024 * 1024; // 10 MB
@@ -33,7 +33,7 @@ function randomMockSize(): number {
 
 // Depth 0-3, picked from a small shared pool so files land inside a handful of reused folders
 // (siblings) rather than every file getting a folder all to itself.
-function randomRelativePath(): string {
+function randomRelativeDir(): string {
   const depth = Math.floor(Math.random() * 4);
   return Array.from({ length: depth }, () => pick(FOLDER_NAMES)).join("/");
 }
@@ -61,7 +61,7 @@ export function createMockFile(name: string, size: number): File {
 export function generateMockDroppedFiles(count: number): DroppedFile[] {
   return Array.from({ length: count }, (_, i) => ({
     file: createMockFile(randomFileName(i + 1), randomMockSize()),
-    relativePath: randomRelativePath(),
+    relativeDir: randomRelativeDir(),
   }));
 }
 

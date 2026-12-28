@@ -1,6 +1,6 @@
 import { bindDropzone, showDropzoneReject } from "@brain-bbqs/ui";
 import type { UploaderElements } from "./elements";
-import type { DroppedFile } from "../lib/fileTree";
+import type { DroppedFile } from "../lib/file-tree";
 
 const IGNORED_NAMES = new Set([
   ".git",
@@ -96,7 +96,7 @@ async function walkEntry(
   if (!isWanted() || isIgnoredName(entry.name)) return;
   if (entry.isFile) {
     const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntryLike).file(resolve, reject));
-    out.push({ file, relativePath: relativeDir });
+    out.push({ file, relativeDir });
   } else if (entry.isDirectory) {
     const dirEntry = entry as FileSystemDirectoryEntryLike;
     const children = await readAllEntries(dirEntry.createReader());
@@ -123,7 +123,7 @@ function findDroppedFolder(dataTransfer: DataTransfer): FileSystemDirectoryEntry
 }
 
 /**
- * Reads a dropped folder. Its own name is the first segment of every returned relativePath, as its
+ * Reads a dropped folder. Its own name is the first segment of every returned relativeDir, as its
  * contents land under sourcedata/raw/<folderName>/. Stops early, with only a part of it, once
  * `isWanted` says no: reading on would slow down the folder that has replaced it.
  */
@@ -138,7 +138,7 @@ async function readFolder(folder: FileSystemDirectoryEntryLike, isWanted: () => 
 /**
  * Resolves a webkitdirectory picker's FileList to the picked base folder. webkitRelativePath
  * carries the folder structure as "base/sub/clip.mp4"; the base segment names the folder and is
- * kept as the first segment of every relativePath, matching the drag-and-drop path above.
+ * kept as the first segment of every relativeDir, matching the drag-and-drop path above.
  */
 function folderFromFileList(fileList: FileList): AcceptedFolder {
   const entries: DroppedFile[] = [];
@@ -149,7 +149,7 @@ function folderFromFileList(fileList: FileList): AcceptedFolder {
     if (!folderName && segments.length > 1) folderName = segments[0];
     const dirSegments = segments.slice(0, -1);
     if (isIgnoredName(file.name) || dirSegments.some((s) => isIgnoredName(s))) continue;
-    entries.push({ file, relativePath: dirSegments.join("/") });
+    entries.push({ file, relativeDir: dirSegments.join("/") });
   }
   return { folderName, entries };
 }

@@ -28,10 +28,10 @@ const cfg: ArchiveConfig = {
 const file = new File([new Uint8Array(10)], "clip.mp4", { type: "video/mp4" });
 const etag = `${"0".repeat(32)}-1`;
 
-function makeRowAndPath(relativePath = "session1"): ReturnType<typeof queueFileRow> {
+function makeRowAndPath(relativeDir = "session1"): ReturnType<typeof queueFileRow> {
   const list = document.createElement("ul");
   document.body.appendChild(list);
-  return queueFileRow(list, file, relativePath);
+  return queueFileRow(list, file, relativeDir);
 }
 
 function hashJob(): HashJob {

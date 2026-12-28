@@ -1,8 +1,8 @@
-// Deterministic fake data shared by the file-selection stories. Unlike src/lib/mockUpload.ts's
+// Deterministic fake data shared by the file-selection stories. Unlike src/lib/mock-upload.ts's
 // random generator, everything here is fixed so stories render identically on every visit (and
 // in visual snapshots).
-import type { DroppedFile } from "../src/lib/fileTree";
-import { createMockFile } from "../src/lib/mockUpload";
+import type { DroppedFile } from "../src/lib/file-tree";
+import { createMockFile } from "../src/lib/mock-upload";
 
 const KB = 1024;
 const MB = 1024 * KB;
@@ -11,7 +11,7 @@ const GB = 1024 * MB;
 /** Name of the base folder the user is imagined to have picked. */
 export const FIXTURE_FOLDER_NAME = "smith-lab-foraging-2025";
 
-// [relativePath (inside the picked folder), filename, size]
+// [relativeDir (inside the picked folder), filename, size]
 const LOCAL_SPEC: [string, string, number][] = [
   ["", "dataset_description.json", 2 * KB],
   ["", "notes.txt", 14 * KB],
@@ -32,9 +32,9 @@ const LOCAL_SPEC: [string, string, number][] = [
 
 /** The contents of the picked base folder, as the dropzone would hand them over. */
 export function localFolderFixture(): DroppedFile[] {
-  return LOCAL_SPEC.map(([relativePath, name, size]) => ({
+  return LOCAL_SPEC.map(([relativeDir, name, size]) => ({
     file: createMockFile(name, size),
-    relativePath,
+    relativeDir,
   }));
 }
 

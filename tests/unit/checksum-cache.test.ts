@@ -39,10 +39,10 @@ beforeEach(() => {
 
 describe("checksumCacheKey", () => {
   it("includes path, name, size, and mtime so any difference misses", () => {
-    const base = { relativePath: "sub/dir", name: "a.bin", size: 10, lastModified: 1000 };
+    const base = { relativeDir: "sub/dir", name: "a.bin", size: 10, lastModified: 1000 };
     const key = checksumCacheKey(base);
     expect(key).toBe("sub/dir/a.bin|10|1000");
-    expect(checksumCacheKey({ ...base, relativePath: "" })).not.toBe(key);
+    expect(checksumCacheKey({ ...base, relativeDir: "" })).not.toBe(key);
     expect(checksumCacheKey({ ...base, name: "b.bin" })).not.toBe(key);
     expect(checksumCacheKey({ ...base, size: 11 })).not.toBe(key);
     expect(checksumCacheKey({ ...base, lastModified: 1001 })).not.toBe(key);

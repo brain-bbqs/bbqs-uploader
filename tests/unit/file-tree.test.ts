@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { buildTree, sumSize, type DroppedFile } from "../../src/lib/fileTree";
+import { buildTree, sumSize, type DroppedFile } from "../../src/lib/file-tree";
 
 function fakeFile(name: string, size = 1): File {
   return new File([new Uint8Array(size)], name);
 }
 
 describe("buildTree", () => {
-  it("puts top-level files (empty relativePath) directly on the root", () => {
-    const entries: DroppedFile[] = [{ file: fakeFile("a.txt"), relativePath: "" }];
+  it("puts top-level files (empty relativeDir) directly on the root", () => {
+    const entries: DroppedFile[] = [{ file: fakeFile("a.txt"), relativeDir: "" }];
     const tree = buildTree(entries);
     expect(tree.files).toHaveLength(1);
     expect(tree.dirs.size).toBe(0);
@@ -15,8 +15,8 @@ describe("buildTree", () => {
 
   it("nests files under their folder path", () => {
     const entries: DroppedFile[] = [
-      { file: fakeFile("clip.mp4"), relativePath: "session1/videos" },
-      { file: fakeFile("notes.txt"), relativePath: "session1" },
+      { file: fakeFile("clip.mp4"), relativeDir: "session1/videos" },
+      { file: fakeFile("notes.txt"), relativeDir: "session1" },
     ];
     const tree = buildTree(entries);
     expect(tree.files).toHaveLength(0);
@@ -32,9 +32,9 @@ describe("buildTree", () => {
 describe("sumSize", () => {
   it("sums file sizes recursively across subfolders", () => {
     const entries: DroppedFile[] = [
-      { file: fakeFile("a.txt", 10), relativePath: "top" },
-      { file: fakeFile("b.txt", 20), relativePath: "top/sub" },
-      { file: fakeFile("c.txt", 30), relativePath: "top/sub" },
+      { file: fakeFile("a.txt", 10), relativeDir: "top" },
+      { file: fakeFile("b.txt", 20), relativeDir: "top/sub" },
+      { file: fakeFile("c.txt", 30), relativeDir: "top/sub" },
     ];
     const tree = buildTree(entries);
     const top = tree.dirs.get("top")!;

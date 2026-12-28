@@ -135,12 +135,13 @@ the OAuth migration made #16's alert moot; it's the same sink, just renamed.
 
 - An access token lasts as long as the archive's token response says
   (`expires_in`; its source sets one day). `createCurrentToken()` in
-  `src/lib/session.ts` renews it with the `refresh_token`, 60s before it
-  expires, on every connection check and on every archive request of an upload
-  and of its transfer reports; those requests also renew it when the archive
-  refuses it. So a batch can outlast an access token, and a signed-in user is
-  prompted to sign in again only when the refresh token itself is invalid, the
-  user explicitly signed out, or stored settings were cleared.
+  `src/lib/session.ts` renews it with the `refresh_token` once it has less than
+  60s left: before the page lists the datasets or what one of them holds, when
+  another dataset is picked, and on every archive request of an upload and of
+  its transfer reports; those requests also renew it when the archive refuses
+  it. So a batch can outlast an access token, and a signed-in user is prompted
+  to sign in again only when the refresh token itself is invalid, the user
+  explicitly signed out, or stored settings were cleared.
 
 - A sign-out revokes the refresh token via `/oauth/revoke_token/`, which ends
   the access token too. Revoking only the access token would leave the refresh

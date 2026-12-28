@@ -9,7 +9,7 @@ import "fake-indexeddb/auto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { bootMain, el, flushMicrotasks, useFakeClock } from "./helpers/mainHarness";
 
-// Both pinned 10 MB files animate for 600 + log2(10)*200 ≈ 1264ms per phase (see mockUpload.ts).
+// Both pinned 10 MB files animate for 600 + log2(10)*200 ≈ 1264ms per phase (see mock-upload.ts).
 const PHASE_MS = 600 + Math.log2(10) * 200;
 
 const fetchMock = vi.fn(() => Promise.reject(new Error("network disabled in tests")));

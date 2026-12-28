@@ -1,7 +1,7 @@
 export interface DroppedFile {
   file: File;
   /** Forward-slash-joined folder path containing the file, no filename. Empty for a top-level file. */
-  relativePath: string;
+  relativeDir: string;
 }
 
 export interface TreeNode {
@@ -14,11 +14,11 @@ export interface TreeNode {
 export function buildTree(entries: DroppedFile[]): TreeNode {
   const root: TreeNode = { name: "", path: "", dirs: new Map(), files: [] };
   for (const entry of entries) {
-    if (!entry.relativePath) {
+    if (!entry.relativeDir) {
       root.files.push(entry);
       continue;
     }
-    const segments = entry.relativePath.split("/").filter(Boolean);
+    const segments = entry.relativeDir.split("/").filter(Boolean);
     let node = root;
     let path = "";
     for (const seg of segments) {

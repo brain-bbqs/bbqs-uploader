@@ -230,7 +230,7 @@ describe("gate races and interaction handlers", () => {
     deepToggle.click();
     expect(deepToggle.getAttribute("aria-expanded")).toBe("false");
 
-    const slider = el<HTMLInputElement>("expand-depth");
+    const slider = el<HTMLInputElement>("reveal-count");
     slider.value = "2";
     slider.dispatchEvent(new Event("input"));
     slider.value = "3";
@@ -239,7 +239,7 @@ describe("gate races and interaction handlers", () => {
     await vi.waitFor(() => {
       expect(deepToggle.getAttribute("aria-expanded")).toBe("true");
     });
-    expect(el("expand-depth-value").textContent).toBe("3");
+    expect(el("reveal-count-value").textContent).toBe("3");
     const visible = Array.from(document.querySelectorAll<HTMLLIElement>("#file-list .file-item")).filter(
       (li) => !li.hidden,
     );

@@ -74,11 +74,11 @@ import {
 import { createCurrentToken, type SessionConfig } from "./lib/session";
 import { settingsStore, STORAGE_KEY, THEME_KEY } from "./lib/settings";
 import { startLogin, handleRedirectCallback, revokeToken } from "./lib/oauth";
-import { createMockFile, generateMockDroppedFiles, mockPhaseDurationMs, simulateProgress } from "./lib/mockUpload";
+import { createMockFile, generateMockDroppedFiles, mockPhaseDurationMs, simulateProgress } from "./lib/mock-upload";
 import { readTestOverrides } from "./lib/test-overrides";
 import { plural } from "./lib/plural";
 import type { FileRow } from "./ui/fileRow";
-import type { DroppedFile } from "./lib/fileTree";
+import type { DroppedFile } from "./lib/file-tree";
 import changelog from "../CHANGELOG.md?raw";
 
 declare const __APP_VERSION__: string;
@@ -246,7 +246,7 @@ function startFrozenHashing(file: File, row: FileRow): HashJob {
   );
 }
 
-function startHashing(file: File, row: FileRow, relativePath: string): HashJob {
+function startHashing(file: File, row: FileRow, relativeDir: string): HashJob {
   if (freezeScan) return startFrozenHashing(file, row);
   if (mockMode) return startMockHashing(file, row);
   // planParts() throws synchronously for files it can't plan (e.g. empty files, which DANDI
@@ -271,7 +271,7 @@ function startHashing(file: File, row: FileRow, relativePath: string): HashJob {
         reportHashBytes(file, f * file.size, wasRead);
       },
       signal,
-      checksumCacheKey({ relativePath, name: file.name, size: file.size, lastModified: file.lastModified }),
+      checksumCacheKey({ relativeDir, name: file.name, size: file.size, lastModified: file.lastModified }),
       onStart,
     ),
   );
@@ -512,7 +512,7 @@ function missingFilesMessage(): string | null {
 // Cancel alone needs no message. The others that were for another dataset count unless the selected one is
 // known to have them: their rows are done with, so an upload to this one leaves them out.
 function countMissingFiles(): { failed: number; elsewhere: number } {
-  const selected = els.dandisetId.value;
+  const selected = els.dandisetSelect.value;
   const isComparing = remoteBanner?.kind === "checking";
   let failed = 0;
   let cancelled = 0;
@@ -604,22 +604,22 @@ function renderLongUploadNote(time: string | null): void {
 // The slider's ruler is drawn at fixed percentages of the track — a tick per possible value
 // would mean one element per dropped file, the same kind of unbounded DOM growth this file's
 // other perf fixes avoid. Minor ticks land every 5%, with a labeled major tick per quarter.
-const EXPAND_MINOR_TICKS = 20;
-const EXPAND_LABEL_STOPS = 4;
+const REVEAL_MINOR_TICKS = 20;
+const REVEAL_LABEL_STOPS = 4;
 
-function updateExpandDepthRange(): void {
-  els.expandDepthInput.max = String(addedFiles);
+function updateRevealRange(): void {
+  els.revealCountInput.max = String(addedFiles);
   const ruler: HTMLSpanElement[] = [];
-  for (let i = 0; i <= EXPAND_MINOR_TICKS; i++) {
+  for (let i = 0; i <= REVEAL_MINOR_TICKS; i++) {
     const tick = document.createElement("span");
-    tick.className = i % (EXPAND_MINOR_TICKS / EXPAND_LABEL_STOPS) === 0 ? "tick major" : "tick";
-    tick.style.left = `${(i / EXPAND_MINOR_TICKS) * 100}%`;
+    tick.className = i % (REVEAL_MINOR_TICKS / REVEAL_LABEL_STOPS) === 0 ? "tick major" : "tick";
+    tick.style.left = `${(i / REVEAL_MINOR_TICKS) * 100}%`;
     ruler.push(tick);
   }
   // Deduped so a small drop doesn't repeat the same rounded number; each label sits at the track
   // position its value actually maps to.
   const values = new Set(
-    Array.from({ length: EXPAND_LABEL_STOPS + 1 }, (_, i) => Math.round((i * addedFiles) / EXPAND_LABEL_STOPS)),
+    Array.from({ length: REVEAL_LABEL_STOPS + 1 }, (_, i) => Math.round((i * addedFiles) / REVEAL_LABEL_STOPS)),
   );
   for (const v of values) {
     const label = document.createElement("span");
@@ -628,18 +628,18 @@ function updateExpandDepthRange(): void {
     label.textContent = String(v);
     ruler.push(label);
   }
-  els.expandDepthTicks.replaceChildren(...ruler);
-  updateExpandBubble();
+  els.revealCountTicks.replaceChildren(...ruler);
+  updateRevealBubble();
 }
 
 // Keeps the "N files" bubble riding centered over the slider thumb (the 8px inset is half the
 // native thumb's width) and its number in sync with the input's value.
-function updateExpandBubble(): void {
-  const value = Number(els.expandDepthInput.value);
-  const max = Number(els.expandDepthInput.max);
-  els.expandDepthValue.textContent = String(value);
+function updateRevealBubble(): void {
+  const value = Number(els.revealCountInput.value);
+  const max = Number(els.revealCountInput.max);
+  els.revealCountValue.textContent = String(value);
   const fraction = max > 0 ? value / max : 0;
-  els.expandDepthBubble.style.left = `calc(8px + (100% - 16px) * ${fraction})`;
+  els.revealCountBubble.style.left = `calc(8px + (100% - 16px) * ${fraction})`;
 }
 
 renderVersion(els.versionIndicator, __APP_VERSION__);
@@ -667,7 +667,7 @@ let oauthTokens: OAuthTokenSet | null = null;
 let storedDandisetId = "";
 // The dandiset picker's current option list, kept around so currentConfig() can look up the
 // selected dandiset's embargo status without a second API round-trip.
-let currentDatasets: IncomingDandiset[] = [];
+let currentDandisets: IncomingDandiset[] = [];
 // Whether the currently selected dataset's draft description carries the human-subjects marker
 // phrase. The gate remembers the dandiset ids the user already confirmed this session, so
 // flipping between datasets in the dropdown doesn't demand re-confirming one already confirmed.
@@ -711,15 +711,15 @@ function storeSettings(oauth: OAuthTokenSet | undefined): void {
   settingsStore.save({
     // Falls back to the remembered id while the picker is empty (signed out, loading, failed
     // fetch) so clearing the <select> never wipes the dataset to restore on the next sign-in.
-    dandisetId: els.dandisetId.value.trim() || storedDandisetId,
+    dandisetId: els.dandisetSelect.value.trim() || storedDandisetId,
     oauth,
   });
 }
 
 function currentConfig(): ArchiveConfig {
-  const selected = currentDatasets.find((d) => d.identifier === els.dandisetId.value);
+  const selected = currentDandisets.find((d) => d.identifier === els.dandisetSelect.value);
   return resolveConfig({
-    dandisetId: els.dandisetId.value,
+    dandisetId: els.dandisetSelect.value,
     oauthAccessToken: forceSignedOut ? undefined : oauthTokens?.accessToken,
     embargoed: selected?.embargoed,
   });
@@ -763,7 +763,7 @@ function updateDropzoneVisibility(): void {
 // folder's own diff tells that story, so the button retires.
 function updateLoadRemoteBtn(): void {
   const canReal = isSignedIn() && !!currentConfig().dandisetId;
-  const canTest = testOverrides().remoteListingCount !== null && !!els.dandisetId.value;
+  const canTest = testOverrides().remoteListingCount !== null && !!els.dandisetSelect.value;
   els.loadRemoteBtn.hidden = folderPicked() || (!canReal && !canTest);
 }
 
@@ -797,14 +797,14 @@ async function ensureFreshOAuth(): Promise<void> {
 function showDandisetView(view: "message" | "single" | "dropdown"): void {
   els.dandisetMessage.hidden = view !== "message";
   els.dandisetSingle.hidden = view !== "single";
-  els.dandisetId.hidden = view !== "dropdown";
+  els.dandisetSelect.hidden = view !== "dropdown";
   updateUploadGate();
 }
 
 // True while the selected dataset holds human-subjects data the user hasn't confirmed
 // de-identification/IRB coverage for yet.
 function humanSubjectsUnconfirmed(): boolean {
-  return humanSubjectsGate.isBlocking(els.dandisetId.value);
+  return humanSubjectsGate.isBlocking(els.dandisetSelect.value);
 }
 
 // True while the selected dataset must not be uploaded to: either it isn't embargoed, or its
@@ -827,7 +827,7 @@ function updateUploadGate(): void {
 // unconfirmed human-subjects dataset, or a slimmed "confirmed" notice once confirmed this session.
 // The gate's onChange then re-applies the upload gate and the folder card's visibility.
 function renderHumanSubjectsBanner(): void {
-  humanSubjectsGate.render(els.dandisetId.value, humanSubjectsRequired && !!els.dandisetId.value);
+  humanSubjectsGate.render(els.dandisetSelect.value, humanSubjectsRequired && !!els.dandisetSelect.value);
 }
 
 // Re-resolves whether the newly selected dataset needs the human-subjects gate by fetching its
@@ -842,7 +842,7 @@ async function refreshHumanSubjectsGate(): Promise<void> {
   // Fake "?test&num_datasets=N" datasets have no real draft to fetch. Detected via the select's
   // raw value: resolveConfig() deliberately blanks their negative identifiers out of
   // currentConfig(), so cfg.dandisetId can never carry the "-" marker.
-  if (els.dandisetId.value.startsWith("-")) {
+  if (els.dandisetSelect.value.startsWith("-")) {
     if (testOverrides().humanSubjects) {
       humanSubjectsRequired = true;
       renderHumanSubjectsBanner();
@@ -867,9 +867,9 @@ async function refreshHumanSubjectsGate(): Promise<void> {
 // hidden, so without this a stale selection would keep leaking into currentConfig() after the
 // list it came from is gone.
 function clearDandisetSelection(): void {
-  if (els.dandisetId.value) storedDandisetId = els.dandisetId.value;
-  els.dandisetId.replaceChildren();
-  currentDatasets = [];
+  if (els.dandisetSelect.value) storedDandisetId = els.dandisetSelect.value;
+  els.dandisetSelect.replaceChildren();
+  currentDandisets = [];
 }
 
 // A status message means there is no dataset to act on (signed out, loading, none found, error),
@@ -884,18 +884,18 @@ function setDandisetPlaceholder(text: string): void {
 // With only one incoming dataset there's nothing to choose between, so show its name as plain
 // text instead of a single-option dropdown (the card heading's "View on EMBER" button covers the
 // way out to the archive).
-function showDandisetSingle(dataset: IncomingDandiset): void {
+function showDandisetSingle(dandiset: IncomingDandiset): void {
   showDandisetView("single");
   const idCode = document.createElement("code");
-  idCode.textContent = dataset.identifier;
-  els.dandisetSingleText.replaceChildren("Uploading directly to EMBER Dandiset ", idCode, `, "${dataset.title}"`);
+  idCode.textContent = dandiset.identifier;
+  els.dandisetSingleText.replaceChildren("Uploading directly to EMBER Dandiset ", idCode, `, "${dandiset.title}"`);
 }
 
 // Populates the dandiset picker (dropdown or single-dataset text) from a resolved list of
 // datasets, shared by the real signed-in fetch and the "?test&num_datasets=N" debug override.
-function applyDatasetList(datasets: IncomingDandiset[], unverified = 0): void {
-  currentDatasets = datasets;
-  if (!datasets.length) {
+function applyDandisetList(dandisets: IncomingDandiset[], unverified = 0): void {
+  currentDandisets = dandisets;
+  if (!dandisets.length) {
     // A check that could not be made is not a "no", and asking for access would not help.
     setDandisetPlaceholder(
       unverified > 0
@@ -907,8 +907,8 @@ function applyDatasetList(datasets: IncomingDandiset[], unverified = 0): void {
   // Dropdown mode (more than one dataset) always ranks options by ascending integer id, oldest
   // dandiset first, regardless of the order the archive returned them in.
   const ordered =
-    datasets.length > 1 ? [...datasets].sort((a, b) => Number(a.identifier) - Number(b.identifier)) : datasets;
-  els.dandisetId.replaceChildren(
+    dandisets.length > 1 ? [...dandisets].sort((a, b) => Number(a.identifier) - Number(b.identifier)) : dandisets;
+  els.dandisetSelect.replaceChildren(
     ...ordered.map((d) => {
       const opt = document.createElement("option");
       opt.value = d.identifier;
@@ -920,8 +920,8 @@ function applyDatasetList(datasets: IncomingDandiset[], unverified = 0): void {
   const selected = match ?? ordered[0];
   // The select stays populated even when hidden (single-dataset view) so currentConfig() keeps
   // reading a real dandiset id from it.
-  els.dandisetId.value = selected.identifier;
-  if (datasets.length === 1) {
+  els.dandisetSelect.value = selected.identifier;
+  if (dandisets.length === 1) {
     showDandisetSingle(selected);
   } else {
     showDandisetView("dropdown");
@@ -930,26 +930,26 @@ function applyDatasetList(datasets: IncomingDandiset[], unverified = 0): void {
 
 // Populates the Dataset card's dropdown from the signed-in user's owned dandisets.
 async function refreshDandisetOptions(): Promise<void> {
-  const testDatasets = forceSignedOut ? null : testOverrides().datasets;
-  if (testDatasets) {
+  const testDandisets = forceSignedOut ? null : testOverrides().datasets;
+  if (testDandisets) {
     // Only the dataset list is faked; sign-in state (and thus the header avatar) still reflects
     // whatever the browser is really signed in as, if anything.
     if (oauthTokens) {
       await ensureFreshOAuth();
       void refreshIdentity(els, () => fetchArchiveUser(currentConfig()));
     }
-    applyDatasetList(testDatasets);
-    updateViewDatasetLink();
+    applyDandisetList(testDandisets);
+    updateViewDandisetLink();
     void refreshHumanSubjectsGate();
     return;
   }
   if (!isSignedIn()) {
     setDandisetPlaceholder("Please sign in to see your incoming datasets.");
-    updateViewDatasetLink();
+    updateViewDandisetLink();
     void refreshHumanSubjectsGate();
     return;
   }
-  const previousDandisetId = els.dandisetId.value;
+  const previousDandisetId = els.dandisetSelect.value;
   await ensureFreshOAuth();
   void refreshIdentity(els, () => fetchArchiveUser(currentConfig()));
   setDandisetPlaceholder("Loading your incoming datasets…");
@@ -957,26 +957,26 @@ async function refreshDandisetOptions(): Promise<void> {
     // Candidates whose owner check could not complete are left out without a console warning;
     // the picker says so when that leaves it nothing to offer.
     const { datasets, unverified } = await listIncomingDandisets(currentConfig(), { onUnverified: () => {} });
-    applyDatasetList(datasets, unverified);
+    applyDandisetList(datasets, unverified);
   } catch {
     setDandisetPlaceholder("Could not load your datasets");
   }
   saveSettings();
-  updateViewDatasetLink();
+  updateViewDandisetLink();
   void refreshHumanSubjectsGate();
   // The dropzone is live as soon as stored tokens load, so a folder can be staged while this list
   // is still loading; its archive check then found no dataset and did nothing. Selecting one here
   // fires no "change" event, so re-run the check against it.
-  if (els.dandisetId.value && els.dandisetId.value !== previousDandisetId) void refreshRemoteListing();
+  if (els.dandisetSelect.value && els.dandisetSelect.value !== previousDandisetId) void refreshRemoteListing();
 }
 
-function updateViewDatasetLink(): void {
+function updateViewDandisetLink(): void {
   const cfg = currentConfig();
   if (cfg.dandisetId) {
-    els.viewDatasetLink.href = `${cfg.web}/dandiset/${cfg.dandisetId}/draft/files?location=${encodeURIComponent(REMOTE_DIR)}`;
-    els.viewDatasetLink.hidden = false;
+    els.viewDandisetLink.href = `${cfg.web}/dandiset/${cfg.dandisetId}/draft/files?location=${encodeURIComponent(REMOTE_DIR)}`;
+    els.viewDandisetLink.hidden = false;
   } else {
-    els.viewDatasetLink.hidden = true;
+    els.viewDandisetLink.hidden = true;
   }
   updateLoadRemoteBtn();
 }
@@ -1157,13 +1157,13 @@ async function renderRemoteBrowse(listing: Map<string, number>): Promise<void> {
   // The .transfer/ and clip-extractor/ folders hold machinery (this app's machine-written
   // transfer reports, see transfer-report.ts, and the clip-extractor tool's outputs) rather
   // than dataset content, so the browse hides them.
-  const entries: { file: File; relativePath: string }[] = Array.from(listing, ([fullPath, size]) => {
+  const entries: { file: File; relativeDir: string }[] = Array.from(listing, ([fullPath, size]) => {
     const rel = fullPath.startsWith(REMOTE_PREFIX) ? fullPath.slice(REMOTE_PREFIX.length) : fullPath;
     const segments = rel.split("/").filter(Boolean);
     const name = segments.pop() ?? rel;
     // Placeholders without content: the tree renderer and the rows only ever read name and size.
-    return { file: createMockFile(name, size), relativePath: segments.join("/") };
-  }).filter((e) => !isHiddenBrowseDir(e.relativePath));
+    return { file: createMockFile(name, size), relativeDir: segments.join("/") };
+  }).filter((e) => !isHiddenBrowseDir(e.relativeDir));
   if (!(await drawFiles(entries, false, () => seq === remoteCheckSeq))) return;
   let bytes = 0;
   for (const entry of entries) bytes += entry.file.size;
@@ -1181,7 +1181,7 @@ async function loadRemoteBrowse(): Promise<void> {
     // can be previewed without a real dataset — see docs/README.md.
     const listing = new Map(
       generateMockDroppedFiles(testCount).map((e) => [
-        [REMOTE_DIR, e.relativePath, e.file.name].filter(Boolean).join("/"),
+        [REMOTE_DIR, e.relativeDir, e.file.name].filter(Boolean).join("/"),
         e.file.size,
       ]),
     );
@@ -1214,23 +1214,23 @@ async function drawFiles(
   isCurrent: () => boolean,
 ): Promise<DrawnFile[] | null> {
   addedFiles = entries.length;
-  updateExpandDepthRange();
-  els.expandDepthInput.value = String(Math.min(DEFAULT_REVEAL_COUNT, addedFiles));
-  updateExpandBubble();
+  updateRevealRange();
+  els.revealCountInput.value = String(Math.min(DEFAULT_REVEAL_COUNT, addedFiles));
+  updateRevealBubble();
 
   const tree = document.createElement("ul");
   const rendered = await renderFileTree(tree, entries, applySubtreeChecked, isCurrent);
   const drawn: DrawnFile[] = [];
-  for (const { file, relativePath } of entries) {
-    const { row, path } = queueFileRow(rendered.targets.get(file) ?? tree, file, relativePath, withCheckbox);
-    drawn.push({ file, relativePath, row, path });
+  for (const { file, relativeDir } of entries) {
+    const { row, path } = queueFileRow(rendered.targets.get(file) ?? tree, file, relativeDir, withCheckbox);
+    drawn.push({ file, relativeDir, row, path });
     if (drawn.length % ADD_FILES_CHUNK_SIZE === 0) await yieldToMain();
     if (!isCurrent()) return null;
   }
 
   for (const [dirPath, dir] of rendered.dirs) dirEls.set(dirPath, dir);
   while (tree.firstChild) els.fileList.append(tree.firstChild);
-  setRevealCount(els.fileList, Number(els.expandDepthInput.value));
+  setRevealCount(els.fileList, Number(els.revealCountInput.value));
   els.destRoot.hidden = false;
   return drawn;
 }
@@ -1269,9 +1269,9 @@ async function addFiles(
 
   const drawn = await drawFiles(entries, true, () => seq === resetSeq);
   if (!drawn) return;
-  for (const { file, relativePath, row, path } of drawn) {
+  for (const { file, relativeDir, row, path } of drawn) {
     rowByFile.set(file, row);
-    const selected = selection.add(file, relativePath, path, !leftOutPaths.has(path));
+    const selected = selection.add(file, relativeDir, path, !leftOutPaths.has(path));
     // A new row looks as if its file was included, which these are not.
     if (selected.ignoredBy !== null || !selected.checked) refreshRow(selected);
     row.checkbox?.addEventListener("change", () => {
@@ -1346,7 +1346,7 @@ async function startUpload(): Promise<void> {
   // Captured while it is known to be set: only a Reset clears it, and this batch's last report is
   // built before that.
   const batchSessionStartedAt = sessionStartedAt;
-  const batch: { file: File; row: FileRow; path: string; relativePath: string }[] = [];
+  const batch: { file: File; row: FileRow; path: string; relativeDir: string }[] = [];
   for (const f of selectedBatch) {
     const row = rowByFile.get(f.file);
     if (!row) continue;
@@ -1359,15 +1359,15 @@ async function startUpload(): Promise<void> {
       upload: null,
       status: "pending",
     });
-    sentTo.set(f.file, els.dandisetId.value);
+    sentTo.set(f.file, els.dandisetSelect.value);
     totalFiles++;
     totalBytes += f.file.size;
     timeLeftEstimate.add(f.file.size, 1);
-    batch.push({ file: f.file, row, path: f.path, relativePath: f.relativePath });
+    batch.push({ file: f.file, row, path: f.path, relativeDir: f.relativeDir });
   }
   // Hashing for the whole batch starts here, up front: the hash pool takes the files one after
   // another, and the per-file uploads below, in the same order, each await their own file's job.
-  for (const { file, row, relativePath } of sortForHashing(batch)) startHashing(file, row, relativePath);
+  for (const { file, row, relativeDir } of sortForHashing(batch)) startHashing(file, row, relativeDir);
   // A batch can outlast the access token, so each of its requests asks for the one to use.
   const cfg: SessionConfig = { ...currentConfig(), currentToken };
   const seq = resetSeq;
@@ -1511,22 +1511,14 @@ function resetUploader(): void {
 
   uploadingFiles.clear();
   els.progressSummary.hidden = true;
-  els.expandDepthInput.value = "0";
-  updateExpandDepthRange();
+  els.revealCountInput.value = "0";
+  updateRevealRange();
   updateDropzoneVisibility();
   updateCardsVisibility();
   updateCancelAllVisibility();
   updateUploadBar();
   updateProgressSummary();
   updateIgnoreBoxDisabled();
-}
-
-function runConnectionCheck(): void {
-  saveSettings();
-  void (async () => {
-    await ensureFreshOAuth();
-    updateViewDatasetLink();
-  })();
 }
 
 const callbackTokens = await handleRedirectCallback().catch((e) => {
@@ -1549,7 +1541,7 @@ if (mockUploadCount !== null) {
     folderName: "mock-dataset",
     entries: generateMockDroppedFiles(mockUploadCount).map((e) => ({
       ...e,
-      relativePath: ["mock-dataset", e.relativePath].filter(Boolean).join("/"),
+      relativeDir: ["mock-dataset", e.relativeDir].filter(Boolean).join("/"),
     })),
   });
 } else if (testOverrides().remoteListingCount !== null) {
@@ -1557,10 +1549,11 @@ if (mockUploadCount !== null) {
   // browse over N fabricated archive files — see docs/README.md.
   void loadRemoteBrowse();
 }
-els.dandisetId.addEventListener("change", () => {
+els.dandisetSelect.addEventListener("change", () => {
   updateUploadGate();
   void refreshHumanSubjectsGate();
-  runConnectionCheck();
+  saveSettings();
+  void ensureFreshOAuth().then(updateViewDandisetLink);
   // A different dataset holds different contents; the staged tree's diff (or the read-only
   // archive browse) must follow it. What the former one holds must not keep a file out of this
   // one, not even until its listing is in.
@@ -1638,19 +1631,19 @@ void refreshDandisetOptions();
 // A range input fires "input" continuously while dragging (many events per second).
 // setRevealCount() walks every file row in the tree, so coalescing to at most once per
 // animation frame keeps a drag from becoming an unresponsive flood of full-tree traversals.
-let expandDepthUpdateScheduled = false;
-els.expandDepthInput.addEventListener("input", () => {
-  updateExpandBubble();
-  if (expandDepthUpdateScheduled) return;
-  expandDepthUpdateScheduled = true;
+let revealUpdateScheduled = false;
+els.revealCountInput.addEventListener("input", () => {
+  updateRevealBubble();
+  if (revealUpdateScheduled) return;
+  revealUpdateScheduled = true;
   requestAnimationFrame(() => {
-    expandDepthUpdateScheduled = false;
+    revealUpdateScheduled = false;
     // The slider means "show me this many files", so it overrides any collapsed folders —
     // including the automatically collapsed already-on-EMBER ones — and any folders opened in
     // full with "[see all files]", or its count would lie.
     for (const dir of dirEls.values()) dir.setExpanded(true);
     clearSeeAll(els.fileList);
-    setRevealCount(els.fileList, Number(els.expandDepthInput.value));
+    setRevealCount(els.fileList, Number(els.revealCountInput.value));
   });
 });
 els.uploadAllBtn.addEventListener("click", () => void startUpload());

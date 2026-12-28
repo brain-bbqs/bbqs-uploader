@@ -5,14 +5,14 @@ import {
   matchIgnorePattern,
   type SelectionModel,
 } from "../../src/lib/selection";
-import { createMockFile } from "../../src/lib/mockUpload";
+import { createMockFile } from "../../src/lib/mock-upload";
 
-function modelWith(entries: [relativePath: string, name: string, size: number][]) {
+function modelWith(entries: [relativeDir: string, name: string, size: number][]) {
   const model = createSelectionModel();
-  const files = entries.map(([relativePath, name, size]) => {
+  const files = entries.map(([relativeDir, name, size]) => {
     const file = createMockFile(name, size);
-    const path = ["sourcedata/raw", relativePath, name].filter(Boolean).join("/");
-    model.add(file, relativePath, path);
+    const path = ["sourcedata/raw", relativeDir, name].filter(Boolean).join("/");
+    model.add(file, relativeDir, path);
     return file;
   });
   return { model, files };
