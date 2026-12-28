@@ -18,7 +18,7 @@
 | Permission mode  | not determined (the session does not show one)                                                                                                 |
 | Dates worked     | 2026-11-27, no pause                                                                                                                           |
 
-Scope: everything tracked. That is 20 TypeScript files under `src/` (3,744 lines), `src/style.css` (802), `index.html` (456), 11 story files (934), 69 test files (7,789), `configs/` (108) and 8 workflows (498 lines, with the shell in their `run:` steps). Also read: `CLAUDE.md`, `SECURITY.md`, `docs/`, `CHANGELOG.md`, and the installed `@brain-bbqs/*` packages the app builds on. No changes have been applied.
+Scope: everything tracked. That is 20 TypeScript files under `src/` (3,744 lines), `src/style.css` (802), `index.html` (456), 11 story files (934), 69 test files (7,789), `configs/` (108) and 8 workflows (498 lines, with the shell in their `run:` steps). Also read: `CLAUDE.md`, `SECURITY.md`, `docs/`, `CHANGELOG.md`, and the installed `@brain-bbqs/*` packages the app builds on. The review itself changed nothing; what has been applied since is noted at each finding.
 
 Confidence ratings are about the safety of the change (does it preserve behavior), not about whether the finding is real.
 
@@ -192,13 +192,14 @@ None: this is the first review kept at this location.
 - **Verification**: `npm run build && ls dist dist/assets`, before and after.
 - **Applied** as proposed. The build writes the same files without them.
 
-#### DC-4: Codecov settings that match nothing <a id="dc-4"></a>
+#### DC-4: Codecov settings that match nothing (`APPLIED`) <a id="dc-4"></a>
 
 - **Location**: `.github/.codecov.yml:18-24` (`ignore`), `:26-34` (`flags`), `:3` (`flags` in the comment layout).
 - **Issue**: the only upload is `coverage/lcov.info`, from `.github/workflows/lint.yml:43-49`. It holds 20 files, all under `src/` (the coverage include is `src/**/*.ts`). So every `ignore` entry matches nothing, `src/data/` does not exist, and no upload passes a `flags:` input: nothing uploads integration coverage at all.
 - **Proposed change**: remove the `ignore` list and the `flags` section, and `flags` from the comment layout. If integration coverage is planned, keep `flags` and say so in a comment.
 - **Confidence it's safe**: **Medium**. No project command shows how Codecov reads the file; INFERRED that entries matching nothing have no effect.
 - **Verification**: no project command reveals this. After the change, the Codecov report of the next push to `main` should list the same 20 files and the same totals (99.82% of statements at this commit).
+- **Applied** as proposed; nothing in the repository says that integration coverage is planned. The upload still holds files under `src/` only, 33 by now.
 
 ### Duplication
 
@@ -252,7 +253,7 @@ None: this is the first review kept at this location.
 - **Verification**: `npm run typecheck && npm test && npm run test:integration`.
 - **Applied** as proposed, in `src/lib/plural.ts`, and to two sites added since the review: the message about failed files, and the hours and days in `src/lib/long-upload.ts`.
 
-#### DUP-6: Test preambles and fixtures repeated across suites <a id="dup-6"></a>
+#### DUP-6: Test preambles and fixtures repeated across suites (`APPLIED`) <a id="dup-6"></a>
 
 - **Location**:
   - The `vi.mock("@brain-bbqs/ember-client", …)` and `vi.mock("../../src/lib/remote-listing", …)` factories are byte-identical in nine suites: `tests/unit/main.handlers-misc.test.ts:22-32`, `main.real-upload.test.ts:23-34`, `main.remote-check.datasets-late.test.ts:20-30`, `main.remote-real.test.ts:20-30`, `main.signed-in.callback-error.test.ts:11-21`, `main.signed-in.callback.test.ts:21-31`, `main.signed-in.datasets-error.test.ts:17-27`, `main.signed-in.restore.test.ts:20-30`, `main.signed-in.testsets.test.ts:18-28`.
@@ -262,6 +263,7 @@ None: this is the first review kept at this location.
 - **Proposed change**: `tests/unit/helpers/mainMocks.ts` exporting the two factories, used as `vi.mock(path, async (orig) => (await import("./helpers/mainMocks")).emberClientMock(orig))`. A factory passed by reference from a static import fails ("Cannot access '\_\_vi_import_2\_\_' before initialization"), so use the dynamic import or `vi.hoisted`. Leave `SEEDED_TOKENS` in each suite: its `expiresAt` differs, and one suite's comment gives the value a meaning. Two helpers in `upload-flow.spec.ts` for the repeated routes. `computeDandiEtag` from the package as the oracle.
 - **Confidence it's safe**: **High**. Tried on two suites: 346 tests pass, and a deliberately broken factory fails both. Tried on `upload-flow.spec.ts`: 3 tests pass, and a broken helper fails two. Tests only; nothing that ships changes.
 - **Verification**: `npm test && npm run test:integration`.
+- **Applied** without a helper file for the factories, by now 44 in 19 suites: 41 are one line each, `vi.mock(path, { spy: true })`, which Vitest offers for this, and three are gone, because their suites never used what they replaced. All exports stay real until a suite sets an answer for one. No suite called a replaced function without an answer, so none reaches a real one by surprise now. `processFile.test.ts` and `upload-pipeline.test.ts` keep their factories: they do not boot the page, so nothing there would hold back a real request. 24 suites also set up a `fetch` that fails, which `bootMain()` does anyway, so that is gone too; the ones that check that it was never called keep theirs. In the browser tests, the helper for an asset that already exists is in `tests/integration/helpers/api-mock.ts`, because `progress-summary.spec.ts` has the same need. `computeDandiEtag` is the reference in both unit suites.
 
 ### Consolidation
 
@@ -447,7 +449,7 @@ Under the project's rules, each pull request that touches `src/` or `configs/` n
 5. **Renames**: CL-1, CL-2, CL-3. Later than ARC-1 (fewer places to rename) and, if NV-2 is accepted, after it (misses in tests and stories then fail the type check).
 6. **Tests and CI configuration**: DUP-6, DC-4. Verify with `npm test && npm run test:integration`; DC-4 has no local check.
 
-The Needs verification items are all applied, as noted at each.
+All findings and all Needs verification items are applied, as noted at each. Group 6 also brought tests for faults that reviewers had planted without any test failing, among others in the requests of an upload, in the check of saved checksums, in the size of a folder with ignored files, in what a sign-out takes off the page, and in the renewal of the sign-in before the archive is listed.
 
 ## Not changed (deliberately)
 
@@ -463,7 +465,6 @@ The Needs verification items are all applied, as noted at each.
 - **`e.returnValue = ""`** (`src/main.ts:1614`) is flagged as deprecated by the strict rule set. It is what makes older browsers show the leave-page prompt.
 - **The 409 handling in `uploadBlob`**, with no digest pre-check. `docs/README.md` explains why and asks that it stay.
 - **`:root[data-signed-in="1"] #folder-card[hidden]`** in `src/style.css` applied in one coverage run and not in another. It matters only between first paint and boot.
-- **22 unit suites stub `fetch` with the same four lines**, although the shared harness installs an offline `fetch` already. Swapping them changes which stub the tests see.
 - **The 11 `querySelector(...)!` assertions after the two static templates** (`src/ui/fileRow.ts:34-42`, `src/ui/fileTree.ts:65-76`, `:190`): the template a few lines above guarantees the element.
 - **The other strict-rule messages** (27 `restrict-template-expressions`, 24 `no-confusing-void-expression` and a handful more): style the project's own rule set does not ask for.
 

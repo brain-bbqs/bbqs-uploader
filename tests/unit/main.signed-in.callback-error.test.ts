@@ -9,25 +9,12 @@ import { STORAGE_KEY } from "../../src/lib/settings";
 import { ensureFreshToken, handleRedirectCallback, startLogin } from "../../src/lib/oauth";
 
 vi.mock("../../src/lib/oauth");
-vi.mock("@brain-bbqs/ember-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@brain-bbqs/ember-client")>()),
-  fetchArchiveUser: vi.fn(),
-  listIncomingDandisets: vi.fn(),
-  fetchDraftMetadata: vi.fn(),
-}));
-vi.mock("../../src/lib/remote-listing", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/lib/remote-listing")>()),
-  listRemoteFiles: vi.fn(),
-}));
+vi.mock("@brain-bbqs/ember-client", { spy: true });
 
 let warnSpy: MockInstance;
 
 beforeAll(async () => {
   warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(() => Promise.reject(new Error("network disabled in test"))),
-  );
   vi.mocked(handleRedirectCallback).mockRejectedValue(new Error("token exchange failed"));
   await bootMain();
 });

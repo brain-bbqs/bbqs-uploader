@@ -19,16 +19,8 @@ import { ensureFreshToken, handleRedirectCallback, revokeToken, startLogin } fro
 import { listRemoteFiles } from "../../src/lib/remote-listing";
 
 vi.mock("../../src/lib/oauth");
-vi.mock("@brain-bbqs/ember-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@brain-bbqs/ember-client")>()),
-  fetchArchiveUser: vi.fn(),
-  listIncomingDandisets: vi.fn(),
-  fetchDraftMetadata: vi.fn(),
-}));
-vi.mock("../../src/lib/remote-listing", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/lib/remote-listing")>()),
-  listRemoteFiles: vi.fn(),
-}));
+vi.mock("@brain-bbqs/ember-client", { spy: true });
+vi.mock("../../src/lib/remote-listing", { spy: true });
 
 const CALLBACK_TOKENS: OAuthTokenSet = {
   accessToken: "cb-access",
@@ -47,10 +39,6 @@ function storedSettings(): StoredArchiveSettings {
 }
 
 beforeAll(async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(() => Promise.reject(new Error("network disabled in test"))),
-  );
   vi.mocked(handleRedirectCallback).mockResolvedValue(CALLBACK_TOKENS);
   // Nowhere near expiry, so the freshness check hands the same object back (no re-save).
   vi.mocked(ensureFreshToken).mockImplementation((tokens) => Promise.resolve(tokens));
@@ -129,18 +117,26 @@ describe("OAuth callback sign-in", () => {
     expect(storedSettings().dandisetId).toBe("000456");
   });
 
-  it("signs out: revokes the tokens and drops them from storage, keeping the dataset id", () => {
+  it("signs out: revokes the tokens and drops them from storage, keeping the dataset id", async () => {
+    // From the dataset with the human-subjects banner, which has to go as well.
+    const select = el<HTMLSelectElement>("dandiset-id");
+    select.value = "000123";
+    select.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => {
+      expect(el("human-subjects-banner").hidden).toBe(false);
+    });
     // As if another tab had renewed the sign-in, or signed in on its own.
     const renewed = { ...CALLBACK_TOKENS, accessToken: "renewed-elsewhere" };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ dandisetId: "000123", oauth: renewed }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ dandisetId: "000456", oauth: renewed }));
     el("oauth-signout-btn").click();
     expect(el("oauth-signin-btn").hidden).toBe(false);
     expect(el("oauth-signed-in").hidden).toBe(true);
     expect(revokeToken).toHaveBeenCalledWith(CALLBACK_TOKENS);
     expect(revokeToken).toHaveBeenCalledWith(renewed);
     expect(storedSettings().oauth).toBeUndefined();
-    expect(storedSettings().dandisetId).toBe("000456");
+    expect(storedSettings().dandisetId).toBe("000123");
     expect(el("dandiset-message").textContent).toContain("sign in");
+    expect(el("human-subjects-banner").hidden).toBe(true);
     expect(el("view-dataset-link").hidden).toBe(true);
     expect(el("folder-card").hidden).toBe(true);
   });

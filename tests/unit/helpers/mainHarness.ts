@@ -2,6 +2,10 @@
 // test file gets its own module registry, so importing main.ts runs its top-level wiring exactly
 // once per file; boot with the URL the scenario needs before that first import. The import stays
 // here, in the app's own code, so Vitest transforms it and a test file's `vi.mock` calls apply.
+//
+// Unless a test file sets its own `fetch`, bootMain() installs one that fails like a lost network. So
+// `vi.mock(path, { spy: true })` is all it takes to give some of a module's functions other answers,
+// with vi.mocked(): the rest stay real, and none of them gets through to the archive.
 import { vi } from "vitest";
 import { createMainHarness, el, fakeFile, pickFiles } from "@brain-bbqs/test-utils/vitest";
 

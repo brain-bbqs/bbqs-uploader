@@ -1,20 +1,16 @@
 // @vitest-environment jsdom
-// Boots the real src/main.ts with "?test&num_datasets=1&remote_listing=2" (signed out): one
+// Boots the real src/main.ts with "?test&num_datasets=1&remote_listing=0" (signed out): one
 // injected dataset renders the plain-text single view, and the remote_listing injection un-hides
-// the "Load from EMBER" button through its test branch even without a sign-in.
+// the "Load from EMBER" button through its test branch even without a sign-in, or a file to list.
 import "fake-indexeddb/auto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { bootMain, el } from "./helpers/mainHarness";
 
 beforeAll(async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(() => Promise.reject(new Error("network disabled in test"))),
-  );
-  await bootMain("?test&num_datasets=1&remote_listing=2");
+  await bootMain("?test&num_datasets=1&remote_listing=0");
   // The remote_listing injection auto-opens the read-only archive browse; let it settle first.
   await vi.waitFor(() => {
-    expect(document.querySelectorAll("#file-list .file-item")).toHaveLength(2);
+    expect(el("remote-banner-title").textContent).toBe("Nothing uploaded yet");
   });
 });
 

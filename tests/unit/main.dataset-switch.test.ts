@@ -21,24 +21,10 @@ import { uploadFile } from "../../src/ui/processFile";
 
 vi.mock("../../src/lib/oauth");
 vi.mock("../../src/lib/hash-pool");
-vi.mock("@brain-bbqs/ember-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@brain-bbqs/ember-client")>()),
-  fetchArchiveUser: vi.fn(),
-  fetchDraftMetadata: vi.fn(),
-  listIncomingDandisets: vi.fn(),
-}));
-vi.mock("../../src/lib/remote-listing", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/lib/remote-listing")>()),
-  listRemoteFiles: vi.fn(),
-}));
-vi.mock("../../src/lib/transfer-report", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/lib/transfer-report")>()),
-  uploadTransferReport: vi.fn(),
-}));
-vi.mock("../../src/ui/processFile", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/ui/processFile")>()),
-  uploadFile: vi.fn(),
-}));
+vi.mock("@brain-bbqs/ember-client", { spy: true });
+vi.mock("../../src/lib/remote-listing", { spy: true });
+vi.mock("../../src/lib/transfer-report", { spy: true });
+vi.mock("../../src/ui/processFile", { spy: true });
 
 const TOKENS: OAuthTokenSet = {
   accessToken: "access",
@@ -93,10 +79,6 @@ const isExpanded = (name: string) => subfolder(name).getAttribute("aria-expanded
 
 beforeAll(async () => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(() => Promise.reject(new Error("network disabled in test"))),
-  );
   localStorage.setItem(STORAGE_KEY, JSON.stringify({ dandisetId: "000123", oauth: TOKENS }));
   vi.mocked(handleRedirectCallback).mockResolvedValue(null);
   vi.mocked(ensureFreshToken).mockImplementation((tokens) => Promise.resolve(tokens));
