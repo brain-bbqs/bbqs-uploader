@@ -32,6 +32,7 @@ import {
 import { getElements } from "./ui/elements";
 import { initDropzone, type AcceptedFolder } from "./ui/dropzone";
 import { queueFileRow, showFileError, uploadFile, type HashJob } from "./ui/processFile";
+import { renderRemoteBanner, type RemoteBannerState } from "./ui/remoteBanner";
 import { createSelectionModel, type SelectionFile } from "./lib/selection";
 import { isHiddenBrowseDir, listRemoteFiles, REMOTE_DIR, REMOTE_PREFIX } from "./lib/remote-listing";
 import { UPLOAD_OUTCOMES, type UploadOutcome } from "./lib/upload-outcome";
@@ -76,7 +77,6 @@ import { plural } from "./lib/plural";
 import type { FileRow } from "./ui/fileRow";
 import type { DroppedFile } from "./lib/fileTree";
 import changelog from "../CHANGELOG.md?raw";
-import emberLogoUrl from "./assets/ember-logo.png";
 
 declare const __APP_VERSION__: string;
 
@@ -1216,59 +1216,11 @@ function addIgnorePatternFromInput(): void {
 
 let remoteCheckSeq = 0;
 
-type RemoteBannerState =
-  | { kind: "checking" }
-  | { kind: "checked"; files: number; bytes: number }
-  | { kind: "browse"; files: number; bytes: number }
-  | { kind: "failed" };
-
-function showEmberBannerLogo(): void {
-  els.remoteBannerIcon.className = "remote-banner-icon-logo";
-  const img = document.createElement("img");
-  img.src = emberLogoUrl;
-  img.alt = "";
-  img.className = "remote-banner-logo";
-  els.remoteBannerIcon.replaceChildren(img);
-}
-
 let remoteBanner: RemoteBannerState | null = null;
 
-function renderRemoteBanner(state: RemoteBannerState | null): void {
+function showRemoteBanner(state: RemoteBannerState | null): void {
   remoteBanner = state;
-  els.remoteBanner.hidden = state === null;
-  if (!state) return;
-  els.remoteBanner.classList.toggle("checked", state.kind === "checked" || state.kind === "browse");
-  els.remoteBanner.classList.toggle("failed", state.kind === "failed");
-  els.remoteRecheckBtn.hidden = state.kind === "checking";
-  if (state.kind === "checking") {
-    els.remoteBannerIcon.className = "remote-banner-spinner";
-    els.remoteBannerIcon.textContent = "";
-    els.remoteBannerTitle.textContent = "Checking EMBER…";
-    els.remoteBannerBody.textContent = "Listing what is already in this dataset.";
-  } else if (state.kind === "failed") {
-    els.remoteBannerIcon.className = "";
-    els.remoteBannerIcon.textContent = "⚠️";
-    els.remoteBannerTitle.textContent = "Couldn't check what's already on EMBER";
-    els.remoteBannerBody.textContent = "Everything below is treated as new; re-check to try again.";
-  } else if (state.files === 0) {
-    showEmberBannerLogo();
-    els.remoteBannerTitle.textContent = "Nothing uploaded yet";
-    if (state.kind === "browse") {
-      els.remoteBannerBody.textContent =
-        "This dataset is currently empty; pick a base folder to start an initial upload.";
-    } else {
-      els.remoteBannerBody.textContent = "This dataset is currently empty.";
-    }
-  } else if (state.kind === "browse") {
-    showEmberBannerLogo();
-    els.remoteBannerTitle.textContent = `On EMBER: ${state.files} ${plural(state.files, "file")} (${humanSize(state.bytes)})`;
-    els.remoteBannerBody.textContent =
-      "Currently uploaded content; choose the matching base folder to submit new uploads.";
-  } else {
-    showEmberBannerLogo();
-    els.remoteBannerTitle.textContent = `Already on EMBER: ${state.files} ${plural(state.files, "file")} (${humanSize(state.bytes)})`;
-    els.remoteBannerBody.textContent = "Existing files are deselected below; re-select to replace the previous upload.";
-  }
+  renderRemoteBanner(els, state);
 }
 
 // The subfolders that the first listing of the dataset collapsed, null before it. Only that one
@@ -1294,7 +1246,7 @@ function applyRemoteListing(listing: Map<string, number>): void {
   }
   let bytes = 0;
   for (const size of listing.values()) bytes += size;
-  renderRemoteBanner({ kind: "checked", files: listing.size, bytes });
+  showRemoteBanner({ kind: "checked", files: listing.size, bytes });
 }
 
 // Undoes what a listing did to the staged tree: re-selects the files that only the listing had
@@ -1312,7 +1264,7 @@ async function withRemoteListing(
   seq: number,
   onListing: (listing: Map<string, number>) => void | Promise<void>,
 ): Promise<void> {
-  renderRemoteBanner({ kind: "checking" });
+  showRemoteBanner({ kind: "checking" });
   try {
     await ensureFreshOAuth();
     const listing = await listRemoteFiles(currentConfig());
@@ -1321,7 +1273,7 @@ async function withRemoteListing(
   } catch (e) {
     if (seq !== remoteCheckSeq) return;
     console.warn(`Could not list the dataset's existing ${REMOTE_PREFIX} contents:`, e);
-    renderRemoteBanner({ kind: "failed" });
+    showRemoteBanner({ kind: "failed" });
   }
 }
 
@@ -1329,7 +1281,7 @@ async function refreshRemoteListing(): Promise<void> {
   if (selection.files().length === 0) return;
   // The "Compare with EMBER" toggle turns the whole archive check off (classic staging).
   if (!els.remoteCheckToggle.checked) {
-    renderRemoteBanner(null);
+    showRemoteBanner(null);
     return;
   }
   const seq = ++remoteCheckSeq;
@@ -1345,7 +1297,7 @@ async function refreshRemoteListing(): Promise<void> {
   }
   const cfg = currentConfig();
   if (!isSignedIn() || !cfg.dandisetId) {
-    renderRemoteBanner(null);
+    showRemoteBanner(null);
     return;
   }
   await withRemoteListing(seq, applyRemoteListing);
@@ -1366,13 +1318,13 @@ function clearFileList(): void {
   els.destRoot.hidden = true;
   dirEls.clear();
   addedFiles = 0;
-  renderRemoteBanner(null);
+  showRemoteBanner(null);
 }
 
 async function renderRemoteBrowse(listing: Map<string, number>): Promise<void> {
   const seq = remoteCheckSeq;
   clearFileList();
-  renderRemoteBanner({ kind: "checking" });
+  showRemoteBanner({ kind: "checking" });
   remoteBrowseActive = true;
   els.fileList.classList.add("browse");
   els.destRoot.classList.add("browse");
@@ -1389,7 +1341,7 @@ async function renderRemoteBrowse(listing: Map<string, number>): Promise<void> {
   if (!(await drawFiles(entries, false, () => seq === remoteCheckSeq))) return;
   let bytes = 0;
   for (const entry of entries) bytes += entry.file.size;
-  renderRemoteBanner({ kind: "browse", files: entries.length, bytes });
+  showRemoteBanner({ kind: "browse", files: entries.length, bytes });
   updateCardsVisibility();
   updateUploadBar();
 }
@@ -1819,7 +1771,7 @@ els.remoteCheckToggle.addEventListener("change", () => {
   // Off = classic staging: cancel any in-flight check and forget the diff.
   remoteCheckSeq++;
   forgetRemoteDiff();
-  renderRemoteBanner(null);
+  showRemoteBanner(null);
 });
 els.selectAllBtn.addEventListener("click", () => applySubtreeChecked("", true));
 els.selectNoneBtn.addEventListener("click", () => applySubtreeChecked("", false));

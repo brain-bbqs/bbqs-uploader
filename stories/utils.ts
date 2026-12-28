@@ -1,3 +1,17 @@
+import page from "../index.html?raw";
+
+const pageDocument = new DOMParser().parseFromString(page, "text/html");
+
+/** A copy of an element of the real page with everything in it, so that a story shows the markup that ships. */
+export function pageElement<T extends HTMLElement>(id: string): T {
+  return document.importNode(pageDocument.getElementById(id) as T, true);
+}
+
+/** Looks up what is in such a copy, by the ids of the page. */
+export function partsOf(copy: HTMLElement) {
+  return <T extends HTMLElement>(id: string): T => copy.querySelector<T>(`#${id}`)!;
+}
+
 /**
  * Wraps a story element in a centered container so components render at a
  * realistic width against the app background, matching the real page shell.

@@ -1,5 +1,6 @@
-// The "already on EMBER" banner's four states, stacked for side-by-side review: check in
-// flight, a populated listing, an empty dataset, and a failed check.
+// The states of the banner about what is already on EMBER, stacked for side-by-side review: a check in
+// flight, a populated and an empty dataset next to a staged folder, a failed check, and the same two
+// datasets browsed without a folder.
 import { buildRemoteBanner } from "./selectionCard";
 import { withCard, withTheme } from "./utils";
 
@@ -13,6 +14,8 @@ function buildAllStates(): HTMLElement {
     buildRemoteBanner({ kind: "checked", files: 5, bytes: 95 * GB }),
     buildRemoteBanner({ kind: "checked", files: 0, bytes: 0 }),
     buildRemoteBanner({ kind: "failed" }),
+    buildRemoteBanner({ kind: "browse", files: 5, bytes: 95 * GB }),
+    buildRemoteBanner({ kind: "browse", files: 0, bytes: 0 }),
   );
   return withCard(card);
 }

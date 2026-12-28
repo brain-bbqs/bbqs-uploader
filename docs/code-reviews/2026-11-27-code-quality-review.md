@@ -90,7 +90,7 @@ None: this is the first review kept at this location.
 
 ### Architecture
 
-#### ARC-1: The page controller is one module, and stories restate it <a id="arc-1"></a>
+#### ARC-1: The page controller is one module, and stories restate it (`PARTLY APPLIED`) <a id="arc-1"></a>
 
 - **Location**: `src/main.ts:1-1616`. Restated in `stories/selectionCard.ts:53-81`, `:83-106`, `:112-132`, `:142-149`, `:157-179`, `:192-240`; `stories/injections/MockUpload.stories.ts:13-35`, `:37-78`; `stories/UploadCard.stories.ts:51`.
 - **Issue**: nothing can be imported from `main.ts` without booting the page (element lookups at `:64`, top-level `await` at `:1487`), so Storybook cannot render the code that ships. `stories/selectionCard.ts:3-5` says so: its glue is duplicated because "main.ts's wiring is bound to the page-level element registry and can't be imported piecemeal". The copies have drifted (each OBSERVED by diff):
@@ -112,6 +112,8 @@ None: this is the first review kept at this location.
 
 - **Confidence it's safe**: **Medium**. No test imports anything from `src/main.ts` except the harness's dynamic import. 26 `main.*` suites and 67 integration tests assert on the DOM the moved code writes. Top-level `await` and microtask depth are not pinned tightly (the mock-upload suites have about 17 turns of headroom). What lowers the rating: the stories have no type check (NV-2) and no unit test, so their half is guarded only by the Storybook build and Chromatic, where the drift listed above will appear as diffs to accept. The extraction itself was not run in this review.
 - **Verification**: `npm run typecheck && npm run lint && npm test && npm run test:integration && npm run build-storybook`, then review the Chromatic diffs of "Components/Upload card", "Components/Selection tree" and "Components/Remote contents banner".
+- **Applied so far**, one step per pull request:
+  - Step 1 in [#136](https://github.com/brain-bbqs/bbqs-uploader/pull/136). The story takes the banner's markup from `index.html` as well, instead of building it, and shows the two texts of `browse` now.
 
 #### ARC-2: The destination prefix `sourcedata/raw` is spelled six times in `src/` (`APPLIED`) <a id="arc-2"></a>
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.34
+
+#### 🏠 Internal
+
+- Moved the banner about what is already on EMBER into a module of its own, so that its preview in Storybook shows the page's own code and markup instead of a copy ([#136](https://github.com/brain-bbqs/bbqs-uploader/pull/136))
+
 ## 1.3.33
 
 #### 🏠 Internal
