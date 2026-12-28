@@ -81,7 +81,8 @@ it reads two things:
 The list is data, not code: it is parsed as JSON, its names are only compared
 with the owners', and they are never rendered. It can be changed by whoever can
 merge to that repository, whose packages this app already runs. If the list or
-the owners cannot be read, the check fails closed: the dandiset is not offered.
+the owners cannot be read, the check fails closed: the dandiset is not offered,
+and if that leaves none, the picker says that the check could not be made.
 
 This is also not a hard access-control boundary even when working correctly:
 real upload authorization is still enforced entirely by DANDI's own dandiset
