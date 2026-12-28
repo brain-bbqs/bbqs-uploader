@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.42
+
+#### 🐛 Bug Fix
+
+- Kept the page from scrolling sideways on a phone when folders are nested several levels deep. The rows of the file list make better use of the width there, and where that is not enough, only the list scrolls sideways ([#145](https://github.com/brain-bbqs/bbqs-uploader/pull/145))
+- Kept long folder sizes such as "149 GB of 201 GB" inside their row ([#145](https://github.com/brain-bbqs/bbqs-uploader/pull/145))
+
 ## 1.3.41
 
 #### 🐛 Bug Fix

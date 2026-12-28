@@ -302,11 +302,12 @@
 }
 /* The guide rail: a vertical line tracing each branch down to its children, VS Code-explorer
    style. Deliberately thick and deeply indented — with a long flat run of files inside one
-   folder, a subtle rail let the whole run read as top-level. */
+   folder, a subtle rail let the whole run read as top-level. Less so on a phone, where a few
+   levels would take up the whole width. */
 .dir-item .dir-children {
   list-style: none;
-  margin: 0 0 0 0.7rem;
-  padding: 0 0 0 1.05rem;
+  margin: 0 0 0 min(0.7rem, 2vw);
+  padding: 0 0 0 min(1.05rem, 3vw);
   border-left: 2px solid var(--border);
 }
 .dir-toggle {
@@ -366,7 +367,7 @@
 }
 .dir-size {
   margin-left: auto;
-  width: 5.5rem;
+  min-width: 5.5rem;
   flex-shrink: 0;
   text-align: right;
   color: var(--muted);
@@ -523,10 +524,16 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Folders can be nested more deeply than the screen has room for. Then the list scrolls sideways, not
+   the whole page. It also cuts off what reaches past its edge, so focus rings are drawn inside the rows. */
 #file-list {
   list-style: none;
   margin: 0.25rem 0 0;
   padding: 0;
+  overflow-x: auto;
+}
+#file-list button:focus-visible {
+  outline-offset: -2px;
 }
 
 .more-files {
@@ -542,9 +549,10 @@
 }
 /* Right-aligned (in line with the file rows' status column), opens just this folder in full. */
 .see-all-files {
-  margin-left: auto;
-  padding: 0;
+  margin: 0 -0.2rem 0 auto;
+  padding: 0 0.2rem;
   border: none;
+  border-radius: 4px;
   background: none;
   font: inherit;
   font-style: normal;
@@ -554,11 +562,6 @@
 }
 .see-all-files:hover {
   text-decoration: underline;
-}
-.see-all-files:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-  border-radius: 2px;
 }
 
 .file-item {
@@ -588,6 +591,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The percentage, which makes no sense cut off. */
+.file-item:has(.badge.upload) > .file-status {
+  flex-shrink: 0;
+}
 .file-status.ok {
   color: var(--ok);
 }
@@ -608,6 +615,19 @@
   border-radius: 2px;
   background: var(--border);
   overflow: hidden;
+}
+
+/* No room for it beside the badge on a phone, so it becomes a line under the row there. */
+@media (max-width: 30rem) {
+  .file-item {
+    position: relative;
+  }
+  .file-item > .progress {
+    position: absolute;
+    inset: auto 0.3rem 0;
+    width: auto;
+    height: 2px;
+  }
 }
 
 .progress > [data-role="progress"] {
