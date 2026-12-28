@@ -37,6 +37,9 @@ export function applyRowAppearance(row: FileRow, f: SelectionFile, hasRemote: bo
   } else if (f.remote === "changed") {
     row.setBadge("Changed", "warn");
     row.setStatus(f.checked ? "will replace" : "differs on EMBER", f.checked ? "warn" : "");
+  } else if (f.remote === "newer") {
+    row.setBadge("Newer date", "warn");
+    row.setStatus(f.checked ? "will replace if different" : "may differ on EMBER", f.checked ? "warn" : "");
   } else if (hasRemote) {
     row.setBadge("New", "upload");
     row.setStatus("");

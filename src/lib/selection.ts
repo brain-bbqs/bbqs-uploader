@@ -2,7 +2,12 @@
 // for upload, which are excluded by an ignore pattern, and how each compares to what the archive
 // already holds. Pure state + queries; src/ui/selectionView.ts draws it, and main.ts wires the two.
 
-export type RemoteState = "uploaded" | "changed" | null;
+import type { RemoteFile } from "./remote-listing";
+
+/** "newer" is a file that was changed after its upload, going by its date, and still has the same size. Only
+ *  reading it would tell whether it is another one: a copy can have a new date as well, and so can a file that
+ *  a program has only opened. */
+export type RemoteState = "uploaded" | "changed" | "newer" | null;
 
 export interface SelectionFile {
   file: File;
@@ -87,6 +92,16 @@ export function ancestorDirPaths(relativeDir: string): string[] {
   return paths;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function compare(file: File, remote: RemoteFile): RemoteState {
+  if (file.size !== remote.size) return "changed";
+  // Nothing is later than a missing date, which is NaN. Clocks differ, so a file can seem to come from the near
+  // future, but one from further ahead would be later than every upload to come.
+  const isNewer = file.lastModified > Date.parse(remote.created ?? "") && file.lastModified < Date.now() + DAY_MS;
+  return isNewer ? "newer" : "uploaded";
+}
+
 export interface SelectionModel {
   /** Adds a file, included for upload unless the user has left it out before (`checked` false). */
   add(file: File, relativeDir: string, path: string, checked?: boolean): SelectionFile;
@@ -105,11 +120,10 @@ export interface SelectionModel {
   /** Replaces the ignore patterns and recomputes every file's ignoredBy. */
   setPatterns(patterns: string[]): void;
   /**
-   * Applies the archive listing (full path -> size) in place of any earlier one. Same-size matches
-   * become "uploaded" and are deselected (unless already consumed); size mismatches become "changed"
-   * and stay selected.
+   * Applies the archive listing (by full path) in place of any earlier one. "uploaded" files are
+   * deselected (unless already consumed); "changed" and "newer" ones stay selected.
    */
-  applyRemote(listing: Map<string, number>): void;
+  applyRemote(listing: Map<string, RemoteFile>): void;
   /**
    * Forgets any applied listing: re-selects files that only the listing had deselected and clears
    * every remote mark, returning the tree to its no-diff appearance.
@@ -197,9 +211,9 @@ export function createSelectionModel(): SelectionModel {
       remoteApplied = listing.size > 0;
       for (const f of byFile.values()) {
         forgetRemote(f);
-        const remoteSize = listing.get(f.path);
-        if (remoteSize === undefined) continue;
-        f.remote = remoteSize === f.file.size ? "uploaded" : "changed";
+        const remote = listing.get(f.path);
+        if (!remote) continue;
+        f.remote = compare(f.file, remote);
         if (f.remote === "uploaded" && f.checked && !f.consumed) {
           f.checked = false;
           f.deselectedByRemote = true;

@@ -73,7 +73,7 @@ export async function uploadFile(
     throwIfInterrupted(abort.signal);
 
     // --- 3. Blob upload --------------------------------------------------
-    const { blobId, reused } = await uploadBlob(
+    const blobId = await uploadBlob(
       cfg,
       file,
       etag,
@@ -88,6 +88,9 @@ export async function uploadFile(
     );
 
     // --- 4. Asset registration -------------------------------------------
+    // An edit made since the file was read would count as older than this upload in every later comparison. A
+    // drive that is gone by now does no harm: the archive has all of the file.
+    if ((await readError(file)) === "NotReadableError") throw new Error(UNREADABLE_FILE_MESSAGE);
     // The requests around the parts are not aborted, so a Cancel during one of them has to take effect
     // here: the file must not appear in the dataset after it.
     throwIfInterrupted(abort.signal);
@@ -95,7 +98,7 @@ export async function uploadFile(
 
     if (existing) {
       row.setBadge("Replaced", "ok");
-      row.setStatus(reused ? "matched existing content" : "content updated", "ok");
+      row.setStatus(blobId === existing.blob ? "matched existing content" : "content updated", "ok");
     } else {
       row.setBadge("Done", "ok");
       row.setStatus("", "ok");
@@ -126,21 +129,22 @@ export async function uploadFile(
   }
 }
 
-// A browser stops reading a chosen file for good once it changed on the drive or is gone. What fails
-// because of that, like a scan, a request or the archive's check, does not say so itself.
-async function isReadable(file: File): Promise<boolean> {
+// Chromium no longer reads a chosen file once it changed on the drive ("NotReadableError") or while it is gone
+// ("NotFoundError"). By their source code, Safari says "NotFoundError" for both, and Firefox reads on after a
+// change. What fails because of that, like a scan, a request or the archive's check, does not say so itself.
+async function readError(file: File): Promise<string | null> {
   try {
     await file.slice(0, 1).arrayBuffer();
-    return true;
-  } catch {
-    return false;
+    return null;
+  } catch (e) {
+    return (e as DOMException).name;
   }
 }
 
 /** Marks a row as failed and says why; with `cfg`, also what keeps the archive out of reach. */
 export async function showFileError(e: unknown, row: FileRow, file: File, cfg?: ArchiveConfig): Promise<void> {
   row.setBadge("Error", "err");
-  if (!(await isReadable(file))) {
+  if (await readError(file)) {
     row.setStatus(UNREADABLE_FILE_MESSAGE, "err");
     return;
   }

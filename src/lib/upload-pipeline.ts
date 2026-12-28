@@ -15,10 +15,8 @@ const PARALLEL_PARTS = 3;
 const LOOKUP_PAGE_SIZE = 100;
 const LOOKUP_MAX_PAGES = 20;
 
-export interface UploadBlobResult {
-  blobId: string;
-  reused: boolean;
-}
+/** What the archive has at a path. `blob` is the id of its content. */
+type ExistingAsset = Asset & { blob?: string };
 
 /** The hash behind an etag. It may have used parts that an earlier one had saved, and a file can change without
  *  a new size or date. */
@@ -29,6 +27,7 @@ export interface HashSource {
   forget: () => void;
 }
 
+/** Returns the id of the file's content on the archive. */
 export async function uploadBlob(
   cfg: SessionConfig,
   file: File,
@@ -37,7 +36,7 @@ export async function uploadBlob(
   onProgress: (fraction: number) => void,
   signal?: AbortSignal,
   hash?: HashSource,
-): Promise<UploadBlobResult> {
+): Promise<string> {
   // Initialize; a 409 means an identical blob already exists server-side, and the catch below
   // reuses it without re-transferring any bytes. The 409 is expected and fully handled, but it
   // still shows up in the DevTools console ("POST .../uploads/initialize/ 409 (Conflict)"):
@@ -73,7 +72,7 @@ export async function uploadBlob(
       // Nothing was sent, so a file cancelled up to here must not count as sent.
       throwIfInterrupted(signal);
       onProgress(1);
-      return { blobId: blob.blob_id, reused: true };
+      return blob.blob_id;
     }
     throw e;
   }
@@ -132,15 +131,15 @@ export async function uploadBlob(
   hash?.forget();
   const blob = await sessionFetch<{ blob_id: string }>(cfg, `/uploads/${uploadId}/validate/`, { method: "POST" });
   onProgress(1);
-  return { blobId: blob.blob_id, reused: false };
+  return blob.blob_id;
 }
 
-export async function findExistingAsset(cfg: SessionConfig, path: string): Promise<Asset | null> {
+export async function findExistingAsset(cfg: SessionConfig, path: string): Promise<ExistingAsset | null> {
   let url: string | null =
     `/dandisets/${cfg.dandisetId}/versions/draft/assets/` +
     `?path=${encodeURIComponent(path)}&metadata=false&page_size=${LOOKUP_PAGE_SIZE}`;
   for (let pages = 0; url && pages < LOOKUP_MAX_PAGES; pages++) {
-    const page: { results?: Asset[]; next?: string | null } = await sessionFetch(cfg, url);
+    const page: { results?: ExistingAsset[]; next?: string | null } = await sessionFetch(cfg, url);
     const hit = page.results?.find((asset) => asset.path === path);
     if (hit) return hit;
     url = nextPagePath(cfg, page.next);
@@ -155,7 +154,12 @@ export async function createOrReplaceAsset(
   existingAssetId: string | null,
   encodingFormat?: string,
 ): Promise<Asset> {
-  const metadata: { path: string; encodingFormat?: string } = { path };
+  const metadata: { path: string; dateModified: string; encodingFormat?: string } = {
+    path,
+    // Makes every upload differ from the last one. If nothing did, the archive would keep its entry with the old
+    // date, and a file with a newer date but the same content would be read in full after every comparison.
+    dateModified: new Date().toISOString(),
+  };
   if (encodingFormat) metadata.encodingFormat = encodingFormat;
   const payload = { blob_id: blobId, metadata };
   if (existingAssetId) {

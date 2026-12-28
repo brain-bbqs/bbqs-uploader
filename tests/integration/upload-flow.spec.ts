@@ -6,6 +6,7 @@ import { FIRST_REPORT_MS } from "../../src/lib/batch-reporter";
 import type { TransferReport } from "../../src/lib/transfer-report";
 
 const CLIP = "sourcedata/raw/dataset/clip.mp4";
+const METADATA = { path: CLIP, encodingFormat: "video/mp4", dateModified: expect.any(String) };
 
 /** Returns the list that fills with the assets created for clip.mp4. The batch's transfer report, which
  *  goes to the same address, is left out. */
@@ -48,7 +49,7 @@ test("full upload pipeline against a mocked DANDI API", async ({ page }) => {
     "href",
     "https://dandi.emberarchive.org/dandiset/000123/draft/files?location=sourcedata%2Fraw",
   );
-  expect(createdAssets).toEqual([{ blob_id: "blob-1", metadata: { path: CLIP, encodingFormat: "video/mp4" } }]);
+  expect(createdAssets).toEqual([{ blob_id: "blob-1", metadata: METADATA }]);
 });
 
 test("replaces the existing asset (PUT) when one exists at the path and the content changed", async ({ page }) => {
@@ -71,7 +72,7 @@ test("replaces the existing asset (PUT) when one exists at the path and the cont
 
   await expect(row.locator('[data-role="badge"]')).toHaveText("Replaced", { timeout: 15000 });
   await expect(row.locator('[data-role="status"]')).toContainText("content updated");
-  expect(replacedAssets).toEqual([{ blob_id: "blob-2", metadata: { path: CLIP, encodingFormat: "video/mp4" } }]);
+  expect(replacedAssets).toEqual([{ blob_id: "blob-2", metadata: METADATA }]);
   expect(createdAssets).toEqual([]);
 });
 
@@ -99,9 +100,37 @@ test("replaces via the server digest fast-path (409) without re-transferring byt
 
   await expect(row.locator('[data-role="badge"]')).toHaveText("Replaced", { timeout: 15000 });
   await expect(row.locator('[data-role="status"]')).toContainText("matched existing content");
-  expect(replacedAssets).toEqual([{ blob_id: "blob-1", metadata: { path: CLIP, encodingFormat: "video/mp4" } }]);
+  expect(replacedAssets).toEqual([{ blob_id: "blob-1", metadata: METADATA }]);
   expect(createdAssets).toEqual([]);
   expect(bytesUploaded).toBe(false);
+});
+
+test("offers a file that was edited after its upload, although its size is the same, until it is replaced", async ({
+  page,
+}) => {
+  await mockUploadApi(page);
+  await seedSignedIn(page);
+  const onEmber = { asset_id: "existing-1", path: CLIP, size: 32, created: "2025-03-02T10:00:00.123456Z" };
+  await page.route(`${API}/dandisets/000123/versions/draft/assets/?path=*`, (route: Route) =>
+    route.fulfill({ json: { results: [onEmber], next: null } }),
+  );
+  await page.route(`${API}/dandisets/000123/versions/draft/assets/existing-1/`, (route: Route) => {
+    onEmber.created = new Date().toISOString();
+    return route.fulfill({ json: onEmber });
+  });
+  await page.goto("/");
+  await expect(page.locator("#dandiset-single")).toBeVisible();
+
+  const folder = await dropFile(page, { name: "clip.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(32) });
+  const badge = page.locator('#file-list .file-item [data-role="badge"]');
+  await expect(badge).toHaveText("Newer date");
+  await page.locator("#upload-all-btn").click();
+  await expect(badge).toHaveText("Replaced");
+
+  await page.locator("#reset-all-btn").click();
+  await page.locator("#folder-input").setInputFiles(folder);
+  await expect(badge).toHaveText("Uploaded");
+  await expect(page.locator("#upload-all-btn")).toBeHidden();
 });
 
 /** Each file's status in a report, by name: the order follows the picked folder's own listing. */

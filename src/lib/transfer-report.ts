@@ -107,6 +107,6 @@ export async function uploadTransferReport(
   const etag = await computeDandiEtag(file, parts);
 
   const existing = await findExistingAsset(cfg, path);
-  const { blobId } = await uploadBlob(cfg, file, etag, parts, () => {});
+  const blobId = await uploadBlob(cfg, file, etag, parts, () => {});
   await createOrReplaceAsset(cfg, path, blobId, existing?.asset_id ?? null, file.type);
 }

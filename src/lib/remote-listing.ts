@@ -17,17 +17,25 @@ const LISTING_MAX_PAGES = 50;
 interface ListedAsset {
   path?: string;
   size?: number;
+  created?: string;
+}
+
+/** A file on the archive. */
+export interface RemoteFile {
+  size: number;
+  /** When it was uploaded last: each upload is a new entry there. */
+  created?: string;
 }
 
 /**
  * Lists every asset already uploaded under sourcedata/raw/ in the dataset's draft version, as a
- * map of full archive path ("sourcedata/raw/…") to size in bytes. This app's own transfer reports
- * are left out, since they are not files the user uploaded. The `path` query parameter is a
- * prefix filter on the assets endpoint. Throws on network/API failure — callers surface that as a
- * "couldn't check" state rather than mistaking it for an empty dataset.
+ * map by full archive path ("sourcedata/raw/…"). This app's own transfer reports are left out, since
+ * they are not files the user uploaded. The `path` query parameter is a prefix filter on the assets
+ * endpoint. Throws on network/API failure — callers surface that as a "couldn't check" state rather
+ * than mistaking it for an empty dataset.
  */
-export async function listRemoteFiles(cfg: ArchiveConfig): Promise<Map<string, number>> {
-  const listing = new Map<string, number>();
+export async function listRemoteFiles(cfg: ArchiveConfig): Promise<Map<string, RemoteFile>> {
+  const listing = new Map<string, RemoteFile>();
   const reportPrefix = `${REMOTE_PREFIX}${TRANSFER_REPORT_DIR}/`;
   let url: string | null =
     `/dandisets/${cfg.dandisetId}/versions/draft/assets/` +
@@ -36,7 +44,7 @@ export async function listRemoteFiles(cfg: ArchiveConfig): Promise<Map<string, n
     const page: { results?: ListedAsset[]; next?: string | null } = await sessionFetch(cfg, url);
     for (const asset of page.results ?? []) {
       if (typeof asset.path === "string" && typeof asset.size === "number" && !asset.path.startsWith(reportPrefix)) {
-        listing.set(asset.path, asset.size);
+        listing.set(asset.path, { size: asset.size, created: asset.created });
       }
     }
     url = nextPagePath(cfg, page.next);

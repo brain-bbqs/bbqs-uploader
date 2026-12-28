@@ -15,7 +15,7 @@ import {
 } from "@brain-bbqs/ember-client";
 import { STORAGE_KEY } from "../../src/lib/settings";
 import { ensureFreshToken, handleRedirectCallback } from "../../src/lib/oauth";
-import { listRemoteFiles } from "../../src/lib/remote-listing";
+import { listRemoteFiles, type RemoteFile } from "../../src/lib/remote-listing";
 
 vi.mock("../../src/lib/oauth");
 vi.mock("@brain-bbqs/ember-client", { spy: true });
@@ -28,7 +28,7 @@ const SEEDED_TOKENS: OAuthTokenSet = {
 };
 
 /** Every listRemoteFiles call parks here until the test settles it by hand. */
-const listingCalls: { resolve: (listing: Map<string, number>) => void; reject: (e: unknown) => void }[] = [];
+const listingCalls: { resolve: (listing: Map<string, RemoteFile>) => void; reject: (e: unknown) => void }[] = [];
 
 function lastListingCall() {
   return listingCalls[listingCalls.length - 1];
@@ -104,17 +104,17 @@ describe("real archive listings", () => {
     // A second, newer request supersedes the first.
     const current = await listingCallAfter(() => el("load-remote-btn").click());
 
-    stale.resolve(new Map([["sourcedata/raw/stale.bin", 1]]));
+    stale.resolve(new Map([["sourcedata/raw/stale.bin", { size: 1 }]]));
     await settle();
     expect(el("remote-banner-title").textContent).toBe("Checking EMBER…"); // stale result dropped
 
     current.resolve(
       new Map([
-        ["sourcedata/raw/base/a.bin", 5],
-        ["sourcedata/raw/", 0], // path collapsing to an empty name still renders
-        ["unprefixed/b.bin", 7], // a path outside the prefix is shown as-is
-        ["sourcedata/raw/.transfer/report.json", 3], // machinery folders stay hidden
-        ["sourcedata/raw/base/sub/c.bin", 9],
+        ["sourcedata/raw/base/a.bin", { size: 5 }],
+        ["sourcedata/raw/", { size: 0 }], // path collapsing to an empty name still renders
+        ["unprefixed/b.bin", { size: 7 }], // a path outside the prefix is shown as-is
+        ["sourcedata/raw/.transfer/report.json", { size: 3 }], // machinery folders stay hidden
+        ["sourcedata/raw/base/sub/c.bin", { size: 9 }],
       ]),
     );
     await vi.waitFor(() => {
@@ -139,7 +139,7 @@ describe("real archive listings", () => {
     await settle();
     expect(el("remote-banner-title").textContent).toBe("Checking EMBER…");
 
-    current.resolve(new Map([["sourcedata/raw/solo/one.bin", 4]]));
+    current.resolve(new Map([["sourcedata/raw/solo/one.bin", { size: 4 }]]));
     await vi.waitFor(() => {
       expect(el("remote-banner-title").textContent).toBe("On EMBER: 1 file (4 B)");
     });
@@ -159,10 +159,11 @@ describe("real archive listings", () => {
     expect(el("remote-banner-title").textContent).toBe("Checking EMBER…");
     expect(el("file-list").classList.contains("browse")).toBe(false);
 
-    call.resolve(new Map([["sourcedata/raw/staged/x.bin", 5]]));
+    call.resolve(new Map([["sourcedata/raw/staged/x.bin", { size: 5 }]]));
     await vi.waitFor(() => {
       expect(el("remote-banner-title").textContent).toBe("Already on EMBER: 1 file (5 B)");
     });
+    expect(el("remote-banner-body").textContent).not.toContain("newer date");
     const uploaded = document.querySelector<HTMLLIElement>('[title="sourcedata/raw/staged/x.bin"]')!;
     expect(uploaded.querySelector<HTMLSpanElement>('[data-role="badge"]')!.textContent).toBe("Uploaded");
     expect(el("selection-summary").textContent).toContain("1 of 2 files");
@@ -182,7 +183,7 @@ describe("real archive listings", () => {
     staleReject.reject(new Error("stale re-check failed"));
     await settle();
     expect(el("remote-banner-title").textContent).toBe("Checking EMBER…");
-    winner.resolve(new Map([["sourcedata/raw/staged/x.bin", 5]]));
+    winner.resolve(new Map([["sourcedata/raw/staged/x.bin", { size: 5 }]]));
     await vi.waitFor(() => {
       expect(el("remote-banner-title").textContent).toBe("Already on EMBER: 1 file (5 B)");
     });
@@ -195,7 +196,7 @@ describe("real archive listings", () => {
     staleResolve.resolve(new Map());
     await settle();
     expect(el("remote-banner-title").textContent).toBe("Checking EMBER…");
-    winner2.resolve(new Map([["sourcedata/raw/staged/x.bin", 5]]));
+    winner2.resolve(new Map([["sourcedata/raw/staged/x.bin", { size: 5 }]]));
     await vi.waitFor(() => {
       expect(el("remote-banner-title").textContent).toBe("Already on EMBER: 1 file (5 B)");
     });
@@ -224,7 +225,7 @@ describe("real archive listings", () => {
     const toggle = el<HTMLInputElement>("remote-check-toggle");
     toggle.checked = false;
     toggle.dispatchEvent(new Event("change"));
-    underWay.resolve(new Map([["sourcedata/raw/staged/x.bin", 5]])); // too late to count
+    underWay.resolve(new Map([["sourcedata/raw/staged/x.bin", { size: 5 }]])); // too late to count
     await settle();
     expect(el("remote-banner").hidden).toBe(true);
 
@@ -243,7 +244,7 @@ describe("real archive listings", () => {
   });
 
   it("cuts a long list short again after a Reset, although the last one was opened in full", async () => {
-    const files = new Map(Array.from({ length: 40 }, (_, i) => [`sourcedata/raw/${i}.bin`, 1] as const));
+    const files = new Map(Array.from({ length: 40 }, (_, i) => [`sourcedata/raw/${i}.bin`, { size: 1 }] as const));
     const shown = () => document.querySelectorAll("#file-list .file-item:not([hidden])").length;
     el("reset-all-btn").click();
     (await listingCallAfter(() => el("load-remote-btn").click())).resolve(files);
@@ -271,7 +272,9 @@ describe("real archive listings", () => {
     expect(document.querySelectorAll("#file-list .file-item")).toHaveLength(0);
 
     const browseCall = await listingCallAfter(() => el("load-remote-btn").click());
-    browseCall.resolve(new Map(Array.from({ length: 201 }, (_, i) => [`sourcedata/raw/many/b${i}.bin`, 1] as const)));
+    browseCall.resolve(
+      new Map(Array.from({ length: 201 }, (_, i) => [`sourcedata/raw/many/b${i}.bin`, { size: 1 }] as const)),
+    );
     await vi.waitFor(() => {
       expect(el("remote-banner-title").textContent).toBe("On EMBER: 201 files (201 B)");
     });

@@ -144,7 +144,7 @@ describe("a batch of very different files", () => {
   });
 
   it("says what each file waits for, and shows a scan only for those whose turn has come", async () => {
-    vi.mocked(listRemoteFiles).mockResolvedValueOnce(new Map([["sourcedata/raw/other.bin", 1]]));
+    vi.mocked(listRemoteFiles).mockResolvedValueOnce(new Map([["sourcedata/raw/other.bin", { size: 1 }]]));
     pickFolder(["first.mp4", "second.mp4", "third.mp4"].map((name) => fakeFolderFile(name, `base/${name}`, 2000 * MB)));
     await advance(500);
     expect(badges()).toEqual(["New", "New", "New"]);

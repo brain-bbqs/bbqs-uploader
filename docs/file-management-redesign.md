@@ -16,11 +16,13 @@ How file selection works since the post-user-testing redesign (PR #66), and why.
    dataset's draft (`src/lib/remote-listing.ts`, a paginated prefix query on the assets
    endpoint) and folds it into the tree: same path and size shows "Uploaded" and starts
    deselected (re-checking it means "will replace"), a size mismatch shows "Changed" and stays
-   selected, everything else shows "New". Folders whose entire contents are already uploaded
-   start collapsed; moving the reveal slider re-expands everything. An empty listing shows no
-   badges at all; a failed check degrades to a warning banner and treats everything as new.
-   Switching datasets or clicking "Re-check" re-runs it, and the "Compare with EMBER" toggle
-   next to the destination path (on by default) turns the check off entirely.
+   selected, and so does a file of the same size that is newer than its upload ("Newer date").
+   Everything else shows "New". Folders whose entire contents are already uploaded start
+   collapsed; moving the reveal slider re-expands everything. An empty listing shows no badges at
+   all; a failed check degrades to a warning banner and treats everything as new. Switching
+   datasets or clicking "Re-check" re-runs it, but only choosing the folder again brings in the
+   sizes and dates of files edited meanwhile. The "Compare with EMBER" toggle next to the
+   destination path (on by default) turns the check off entirely.
 3. **Include/exclude selection.** Per-file checkboxes, tri-state folder checkboxes with
    selected-of-total size rollups, Select all/none, and ignore patterns as chips. Pattern
    shapes: `*.tmp` matches filenames, `scratch/` matches any folder segment, anything containing
@@ -47,7 +49,11 @@ Decided during the redesign: one base folder at a time, already-uploaded files d
 deselected, size-only "Changed" detection. The redesign originally stripped the base folder name
 from destination paths; that was reversed later (the picked folder's name is now the base path
 segment under `sourcedata/raw/`, so the archive diff lines up when the same folder is re-picked
-by name).
+by name). The date of a file was added to the detection in PR #147. It finds edits that keep the
+size, unless their date is not later than the upload: an edit that kept the date, an older version
+that was put back, or a colleague's earlier edit that was copied over later. A date more than a day
+in the future (a wrong clock) does not count either. An outdated copy with a new date counts as
+newer, too.
 
 Deferred: persisting ignore patterns per dataset, multiple base folders side by side, and
 checksum-based change detection.

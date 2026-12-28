@@ -15,7 +15,7 @@ import {
 } from "@brain-bbqs/ember-client";
 import { STORAGE_KEY } from "../../src/lib/settings";
 import { ensureFreshToken, handleRedirectCallback } from "../../src/lib/oauth";
-import { listRemoteFiles } from "../../src/lib/remote-listing";
+import { listRemoteFiles, type RemoteFile } from "../../src/lib/remote-listing";
 
 vi.mock("../../src/lib/oauth");
 vi.mock("@brain-bbqs/ember-client", { spy: true });
@@ -156,7 +156,7 @@ describe("one folder at a time", () => {
 
   it("compares, and offers, only the whole folder when the dataset is switched during the drawing", async () => {
     // Of the part drawn by then, every file is on the archive already.
-    const archived = Array.from({ length: 200 }, (_, i) => [`sourcedata/raw/first/${i}.bin`, 1] as const);
+    const archived = Array.from({ length: 200 }, (_, i) => [`sourcedata/raw/first/${i}.bin`, { size: 1 }] as const);
     vi.mocked(listRemoteFiles).mockResolvedValue(new Map(archived));
     await pick(folderOf("first", 400));
     selectDataset("000456");
@@ -177,12 +177,12 @@ describe("one folder at a time", () => {
 
   it("keeps a browse of the archive out of a folder that is being drawn", async () => {
     // One is on its way when the folder is picked...
-    let answer!: (listing: Map<string, number>) => void;
+    let answer!: (listing: Map<string, RemoteFile>) => void;
     vi.mocked(listRemoteFiles).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     el("load-remote-btn").click();
     await settle();
     await pick(manyDirectories());
-    answer(new Map([["sourcedata/raw/archived/old.bin", 1]]));
+    answer(new Map([["sourcedata/raw/archived/old.bin", { size: 1 }]]));
     await settle();
     // ...and another one is asked for during the drawing.
     el("load-remote-btn").click();
@@ -194,7 +194,10 @@ describe("one folder at a time", () => {
 
   describe("while the files of the archive are being drawn", () => {
     beforeEach(async () => {
-      const archived = Array.from({ length: 400 }, (_, i) => [`sourcedata/raw/archived-${i}/old.bin`, 1] as const);
+      const archived = Array.from(
+        { length: 400 },
+        (_, i) => [`sourcedata/raw/archived-${i}/old.bin`, { size: 1 }] as const,
+      );
       vi.mocked(listRemoteFiles).mockResolvedValueOnce(new Map(archived));
       el("load-remote-btn").click();
       await settle();
@@ -210,7 +213,7 @@ describe("one folder at a time", () => {
     });
 
     it("replaces them with those of another dataset", async () => {
-      vi.mocked(listRemoteFiles).mockResolvedValueOnce(new Map([["sourcedata/raw/other/new.bin", 1]]));
+      vi.mocked(listRemoteFiles).mockResolvedValueOnce(new Map([["sourcedata/raw/other/new.bin", { size: 1 }]]));
       selectDataset("000456");
       await finishDrawing();
       expect(shown()).toMatchObject({ directories: ["other/"], files: 1 });

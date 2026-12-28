@@ -13,7 +13,8 @@ interface TestOverrides {
   /** "human_subjects": those fake datasets hold human-subjects data. */
   humanSubjects: boolean;
   /** "remote_listing=8": this many files count as already uploaded. They are the first ones of the chosen
-   *  folder, by path, and the very first has changed since. Without a folder they are fake ones to browse. */
+   *  folder, by path: the very first with another size, the second one long ago. Without a folder they are fake
+   *  ones to browse. */
   remoteListingCount: number | null;
   /** "mock_upload=25": this many fake files to upload, with simulated timers for the scan and the transfer. */
   mockUploadCount: number | null;
