@@ -73,3 +73,13 @@ test("fans a single multi-part file out across workers and cancels hashing via C
   await expect(badge).toHaveText("Cancelled", { timeout: 10000 });
   await expect(page.locator("#cancel-all-btn")).toBeHidden();
 });
+
+test("hashes even if a newer version of the page has replaced the files of the one that is open", async ({ page }) => {
+  await mockUploadApi(page);
+  await seedSignedIn(page);
+  await page.goto("/");
+  await dropFile(page, { name: "clip.mp4", buffer: Buffer.alloc(32) });
+  await page.route("**/assets/*.js", (route: Route) => route.fulfill({ status: 404 }));
+  await page.locator("#upload-all-btn").click();
+  await expect(page.locator("#progress-footer-left")).toHaveText("1 done");
+});

@@ -3,8 +3,8 @@ import type { FilePart } from "@brain-bbqs/ember-client";
 // Persistent per-part checksum cache backed by IndexedDB (localStorage is far too small for
 // digest arrays and is synchronous). One record per file keyed by relativeDir + name + size +
 // lastModified — browsers expose no absolute path or creation time, so this heuristic identity
-// is the best available; see the verification step in hash-pool.ts for how a stale hit on a
-// changed-but-same-size file is caught before its cached etag is trusted.
+// is the best available. A file may have changed all the same: see uploadBlob for when its record is
+// not trusted, and for when it is dropped.
 //
 // Stores only file names/relative paths and MD5 part digests — no credentials or tokens — so the
 // SECURITY.md checklist's credential-storage concerns don't apply; kept as a hand-rolled wrapper
@@ -53,7 +53,7 @@ export interface ChecksumCache {
   /** Writes any buffered parts for this file now (call when a hash settles, including on
    * cancel/error, so an interrupted hash resumes from its finished parts next time). */
   flush(key: string): Promise<void>;
-  /** Drops the stored record and any buffered parts for this file (verification mismatch). */
+  /** Drops the stored record and any buffered parts for this file. */
   discard(key: string): Promise<void>;
   /** Drops every stored record and any buffered parts (user-triggered "clear scan cache"). */
   clear(): Promise<void>;

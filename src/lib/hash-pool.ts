@@ -1,6 +1,9 @@
 import { InterruptedError } from "@brain-bbqs/utils";
 import { combineDigests, type FilePart } from "@brain-bbqs/ember-client";
 import { DIGEST_BYTES, type ChecksumCache } from "./checksum-cache";
+// Built into the page, as workers can start long after it was opened. A newer version of the page may have
+// replaced its files by then, and a worker without its script never answers.
+import HashWorker from "../workers/hash.worker?worker&inline";
 
 export type HashWorkerRequest =
   { type: "hash-part"; requestId: number; file: File; part: FilePart } | { type: "cancel"; requestId: number };
@@ -60,7 +63,7 @@ interface InFlightPart {
 }
 
 function spawn(onResponse: (worker: Worker, msg: HashWorkerResponse) => void): Worker {
-  const worker = new Worker(new URL("../workers/hash.worker.ts", import.meta.url), { type: "module" });
+  const worker = new HashWorker();
   worker.addEventListener("message", (e: MessageEvent<HashWorkerResponse>) => onResponse(worker, e.data));
   return worker;
 }
@@ -82,10 +85,10 @@ function digestsEqual(a: Uint8Array, b: Uint8Array): boolean {
  * With a cache, each job first loads any part digests persisted for the same
  * path+name+size+mtime and only queues the misses, and completed digests are written back
  * through so an interrupted hash resumes where it left off. That identity is a heuristic (the
- * browser exposes nothing stronger), and a wrong cached etag would not always fail loudly —
- * uploadBlob's 409 dedup path silently attaches the existing blob when the etag is already known
- * server-side — so a fully cached file is never trusted blindly: one part is re-hashed and
- * compared first, and on mismatch the record is discarded and the whole file hashed normally.
+ * browser exposes nothing stronger), so one part of a fully cached file is re-hashed and compared
+ * first, and on mismatch the record is discarded and the whole file hashed normally. That spares
+ * many a changed file an upload in vain, but says nothing about its other parts: it is uploadBlob
+ * that keeps a file from being linked to older content.
  */
 export function createHashPool(size: number, cache?: ChecksumCache): HashPool {
   const workers: Worker[] = [];

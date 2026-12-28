@@ -20,6 +20,15 @@ export interface UploadBlobResult {
   reused: boolean;
 }
 
+/** The hash behind an etag. It may have used parts that an earlier one had saved, and a file can change without
+ *  a new size or date. */
+export interface HashSource {
+  /** Gives the etag of what the file holds now. Reads it again, unless the hash has just read all of it. */
+  readInFull: (signal?: AbortSignal) => Promise<string>;
+  /** Drops what is saved of the file. */
+  forget: () => void;
+}
+
 export async function uploadBlob(
   cfg: SessionConfig,
   file: File,
@@ -27,6 +36,7 @@ export async function uploadBlob(
   parts: FilePart[],
   onProgress: (fraction: number) => void,
   signal?: AbortSignal,
+  hash?: HashSource,
 ): Promise<UploadBlobResult> {
   // Initialize; a 409 means an identical blob already exists server-side, and the catch below
   // reuses it without re-transferring any bytes. The 409 is expected and fully handled, but it
@@ -49,6 +59,11 @@ export async function uploadBlob(
     });
   } catch (e) {
     if (e instanceof ApiError && e.status === 409) {
+      // The archive checks what it receives, but here it receives nothing. So the page has to make sure that
+      // the file still has the content that it gets linked to.
+      hash?.forget();
+      const current = (await hash?.readInFull(signal)) ?? etag;
+      if (current !== etag) return uploadBlob(cfg, file, current, parts, onProgress, signal);
       // The server names the existing blob in the 409's Location header, but that header is
       // not CORS-exposed to cross-origin JS, so look the blob up by digest instead.
       const blob = await sessionFetch<{ blob_id: string }>(cfg, "/blobs/digest/", {
@@ -112,6 +127,9 @@ export async function uploadBlob(
     throw new Error(`S3 rejected the CompleteMultipartUpload request: ${s3Text.slice(0, 300)}`);
   }
 
+  // What is saved of the file is for going on after an interruption. From here on the archive has this content,
+  // or it received something else because the file has changed.
+  hash?.forget();
   const blob = await sessionFetch<{ blob_id: string }>(cfg, `/uploads/${uploadId}/validate/`, { method: "POST" });
   onProgress(1);
   return { blobId: blob.blob_id, reused: false };
