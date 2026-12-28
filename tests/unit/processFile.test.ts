@@ -35,7 +35,12 @@ function makeRowAndPath(relativeDir = "session1"): ReturnType<typeof queueFileRo
 }
 
 function hashJob(): HashJob {
-  return { parts: [{ number: 1, offset: 0, size: 10 }], promise: Promise.resolve(etag) };
+  return {
+    parts: [{ number: 1, offset: 0, size: 10 }],
+    promise: Promise.resolve(etag),
+    readInFull: vi.fn(),
+    forget: vi.fn(),
+  };
 }
 
 function statusOf(row: ReturnType<typeof queueFileRow>["row"]): string {
@@ -144,10 +149,7 @@ describe("uploadFile", () => {
 
   it("reports a cancellation when the hash was aborted before this upload started", async () => {
     const { row, path } = makeRowAndPath();
-    const job: HashJob = {
-      parts: [{ number: 1, offset: 0, size: 10 }],
-      promise: Promise.reject(new InterruptedError()),
-    };
+    const job: HashJob = { ...hashJob(), promise: Promise.reject(new InterruptedError()) };
     const credited: number[] = [];
 
     const outcome = await uploadFile(row, file, path, cfg, new Set(), job, (b) => credited.push(b));

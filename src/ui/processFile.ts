@@ -11,11 +11,11 @@ import { createFileRow, type FileRow } from "./fileRow";
 import { REMOTE_DIR } from "../lib/remote-listing";
 import type { SessionConfig } from "../lib/session";
 import type { UploadOutcome } from "../lib/upload-outcome";
-import { uploadBlob, findExistingAsset, createOrReplaceAsset } from "../lib/upload-pipeline";
+import { uploadBlob, findExistingAsset, createOrReplaceAsset, type HashSource } from "../lib/upload-pipeline";
 import { UNREADABLE_FILE_MESSAGE, UPLOADER_MESSAGES } from "../lib/errors";
 
 /** A background hash already started (or completed) for a file — see `startHashing` in main.ts. */
-export interface HashJob {
+export interface HashJob extends HashSource {
   parts: FilePart[];
   promise: Promise<string>;
 }
@@ -84,6 +84,7 @@ export async function uploadFile(
         onUploadProgress?.(f * file.size);
       },
       abort.signal,
+      hashJob,
     );
 
     // --- 4. Asset registration -------------------------------------------

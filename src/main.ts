@@ -88,10 +88,13 @@ declare const __APP_VERSION__: string;
 // across all cores instead of serializing on one worker, while the worker count stays bounded no
 // matter how many files are in flight. Workers are spawned lazily, not eagerly at page load.
 const FILE_CONCURRENCY = Math.max(1, Math.min(navigator.hardwareConcurrency || 4, 8));
-// Part digests persist in IndexedDB across reloads and re-drops, so re-adding an unchanged file
-// skips re-hashing it (stores only file names/paths and MD5 digests — see SECURITY.md).
+// Part digests persist in IndexedDB across reloads and re-drops, so an interrupted upload goes on
+// without re-hashing everything (stores only file names/paths and MD5 digests — see SECURITY.md).
 const checksumCache = openChecksumCache();
 const hashPool = createHashPool(FILE_CONCURRENCY, checksumCache);
+// For files that are read again in the middle of their upload. In the pool above they would wait for the
+// scan of the whole batch, and hold up the files that are sent after them.
+const rereadPool = createHashPool(FILE_CONCURRENCY);
 
 const els = getElements();
 const activeUploads = new Set<AbortController>();
@@ -174,6 +177,7 @@ function registerHashJob(
   row: FileRow,
   parts: FilePart[],
   start: (signal: AbortSignal, onStart: () => void) => Promise<string>,
+  cacheKey = "",
 ): HashJob {
   ensureTicker();
   row.setBadge("Waiting", "mute");
@@ -227,7 +231,20 @@ function registerHashJob(
       activeHashes.delete(abort);
       updateCancelAllVisibility();
     });
-  const job: HashJob = { parts, promise };
+  const job: HashJob = {
+    parts,
+    promise,
+    async readInFull(signal) {
+      if ((readBytes.get(file) ?? 0) >= file.size) return promise;
+      // The totals count it as scanned already, so only its row shows this.
+      row.setBadge("Waiting", "mute");
+      const onStart = () => row.setBadge("Scanning", "scan");
+      const etag = await rereadPool.hash(file, parts, (f) => row.setProgress(f * 0.999), signal, undefined, onStart);
+      row.setBadge("Uploading", "upload");
+      return etag;
+    },
+    forget: () => void checksumCache.discard(cacheKey),
+  };
   hashJobs.set(file, job);
   return job;
 }
@@ -262,7 +279,8 @@ function startHashing(file: File, row: FileRow, relativeDir: string): HashJob {
     const error = e instanceof Error ? e : new Error(String(e));
     return registerHashJob(file, row, [], () => Promise.reject(error));
   }
-  return registerHashJob(file, row, parts, (signal, onStart) =>
+  const cacheKey = checksumCacheKey({ relativeDir, name: file.name, size: file.size, lastModified: file.lastModified });
+  const start = (signal: AbortSignal, onStart: () => void) =>
     hashPool.hash(
       file,
       parts,
@@ -271,10 +289,10 @@ function startHashing(file: File, row: FileRow, relativeDir: string): HashJob {
         reportHashBytes(file, f * file.size, wasRead);
       },
       signal,
-      checksumCacheKey({ relativeDir, name: file.name, size: file.size, lastModified: file.lastModified }),
+      cacheKey,
       onStart,
-    ),
-  );
+    );
+  return registerHashJob(file, row, parts, start, cacheKey);
 }
 
 // Mock counterpart to startHashing(): animates the "Scanning" phase for a fake (or, in mock mode,

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.43
+
+#### 🐛 Bug Fix
+
+- Fixed large files ending up on EMBER with their old content after they were edited without a new size or date. The page relied on an earlier scan of them. Files that EMBER already has are now read in full when they are uploaded again, for example to another dataset, which takes longer than before. An edited file of the same size still counts as "Uploaded" in the comparison with EMBER, so select it yourself to replace the old content ([#146](https://github.com/brain-bbqs/bbqs-uploader/pull/146))
+- Fixed scans that could stand still without a message if a newer version of the page had been published since it was opened ([#146](https://github.com/brain-bbqs/bbqs-uploader/pull/146))
+
 ## 1.3.42
 
 #### 🐛 Bug Fix

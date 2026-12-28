@@ -50,5 +50,4 @@ segment under `sourcedata/raw/`, so the archive diff lines up when the same fold
 by name).
 
 Deferred: persisting ignore patterns per dataset, multiple base folders side by side, and
-checksum-based change detection (the ETag cache in `src/lib/checksum-cache.ts` could catch
-same-size content changes without a full re-hash).
+checksum-based change detection.
