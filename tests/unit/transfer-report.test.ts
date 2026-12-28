@@ -28,6 +28,7 @@ const BATCH_PATH = "sourcedata/raw/.transfer/transfer-2026-01-02T03-00-59-001Z.j
 function makeReport(updatedAt = "2026-01-02T03:04:05.678Z"): TransferReport {
   return {
     schemaVersion: TRANSFER_REPORT_SCHEMA_VERSION,
+    appVersion: "1.3.40",
     dandisetId: "000123",
     sessionStartedAt: "2026-01-02T03:00:00.000Z",
     updatedAt,

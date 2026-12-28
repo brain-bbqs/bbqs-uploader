@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.40
+
+#### 🚀 Enhancement
+
+- Recorded the version of this app in the transfer reports (`sourcedata/raw/.transfer/`), because the meaning of some of their numbers has changed over time; their `schemaVersion` is 1.1.0 now ([#143](https://github.com/brain-bbqs/bbqs-uploader/pull/143))
+
 ## 1.3.39
 
 #### 🏠 Internal

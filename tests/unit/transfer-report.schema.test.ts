@@ -26,6 +26,7 @@ const fileStats: FileTransferStats = {
 
 const report: TransferReport = {
   schemaVersion: TRANSFER_REPORT_SCHEMA_VERSION,
+  appVersion: "1.3.40",
   dandisetId: "000123",
   sessionStartedAt: "2026-07-27T18:00:00.000Z",
   updatedAt: "2026-07-27T18:04:12.000Z",
@@ -42,7 +43,8 @@ const report: TransferReport = {
 
 describe("transfer-report.v1.schema.json", () => {
   it("declares the same top-level keys as TransferReport", () => {
-    expectKeysMatch(report, schema as { required?: string[]; properties: Record<string, unknown> });
+    // Reports from before 1.1.0 lack appVersion, so the schema does not require it.
+    expectKeysMatch(report, { ...schema, required: [...schema.required, "appVersion"] });
   });
 
   it("declares the same keys as TransferReport['summary']", () => {
@@ -66,8 +68,8 @@ describe("transfer-report.v1.schema.json", () => {
     );
   });
 
-  it("pins schemaVersion to the same value the schema declares", () => {
-    expect(TRANSFER_REPORT_SCHEMA_VERSION).toBe(schema.properties.schemaVersion.const);
+  it("accepts the schemaVersion of new reports, and still those of older ones", () => {
+    expect(schema.properties.schemaVersion.enum).toEqual(["1.0.0", TRANSFER_REPORT_SCHEMA_VERSION]);
   });
 
   it("enumerates every real status value", () => {

@@ -214,7 +214,8 @@ describe("a real (non-mock) upload batch", () => {
     });
     const report = vi.mocked(uploadTransferReport).mock.calls[0][1] as TransferReport;
     expect(report.dandisetId).toBe("000123");
-    expect(report.schemaVersion).toBe("1.0.0");
+    expect(report.schemaVersion).toBe("1.1.0");
+    expect(`v${report.appVersion}`).toBe(el("version-indicator").textContent);
     expect(report.summary).toMatchObject({ totalBytes: 283, filesTotal: 8, filesDone: 2, filesErrored: 4 });
     expect(report.files).toHaveLength(8);
 
