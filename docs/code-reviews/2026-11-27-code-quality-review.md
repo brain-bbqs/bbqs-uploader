@@ -114,6 +114,7 @@ None: this is the first review kept at this location.
 - **Verification**: `npm run typecheck && npm run lint && npm test && npm run test:integration && npm run build-storybook`, then review the Chromatic diffs of "Components/Upload card", "Components/Selection tree" and "Components/Remote contents banner".
 - **Applied so far**, one step per pull request:
   - Step 1 in [#136](https://github.com/brain-bbqs/bbqs-uploader/pull/136). The story takes the banner's markup from `index.html` as well, instead of building it, and shows the two texts of `browse` now.
+  - Step 2 in [#137](https://github.com/brain-bbqs/bbqs-uploader/pull/137), with the Upload button's label and the collapsing of uploaded folders as well. The stories take their markup from `index.html` and their rows from `renderFileTree` and `queueFileRow`, and the one of the dataset picker shows its options as the page does. What is left in `stories/selectionCard.ts` is the wiring, whose Enter handler needs no `preventDefault()`: the box is in no form.
 
 #### ARC-2: The destination prefix `sourcedata/raw` is spelled six times in `src/` (`APPLIED`) <a id="arc-2"></a>
 

@@ -33,6 +33,14 @@ import { getElements } from "./ui/elements";
 import { initDropzone, type AcceptedFolder } from "./ui/dropzone";
 import { queueFileRow, showFileError, uploadFile, type HashJob } from "./ui/processFile";
 import { renderRemoteBanner, type RemoteBannerState } from "./ui/remoteBanner";
+import {
+  applyRowAppearance,
+  collapseUploadedDirs,
+  renderDirRows,
+  renderIgnoreChips,
+  renderSelectionSummary,
+  renderUploadButton,
+} from "./ui/selectionView";
 import { createSelectionModel, type SelectionFile } from "./lib/selection";
 import { isHiddenBrowseDir, listRemoteFiles, REMOTE_DIR, REMOTE_PREFIX } from "./lib/remote-listing";
 import { UPLOAD_OUTCOMES, type UploadOutcome } from "./lib/upload-outcome";
@@ -1081,77 +1089,22 @@ function updateViewDatasetLink(): void {
 }
 
 function updateUploadBar(): void {
-  const s = selection.summary();
   // Keyed off staged files, not the rendered list: the read-only archive browse fills the list
   // with rows nothing can be done to.
   els.uploadBar.hidden = selection.files().length === 0;
-  els.uploadAllBtn.hidden = s.selectedFiles === 0;
-  els.uploadAllBtn.textContent = `Upload ${s.selectedFiles} ${plural(s.selectedFiles, "file")} (${humanSize(s.selectedBytes)})`;
+  renderUploadButton(els.uploadAllBtn, selection.summary());
 }
 
-// Reflects one file's selection state onto its row: checkbox, dimming, and the badge/status pair
-// describing how it compares to the archive. Consumed rows are left alone — from the moment a
-// file joins an upload batch, the scanning/uploading pipeline owns its badge and status.
-function applyRowAppearance(f: SelectionFile): void {
+function refreshRow(f: SelectionFile): void {
   const row = rowByFile.get(f.file);
-  if (!row?.checkbox) return;
-  if (f.consumed) {
-    row.checkbox.disabled = true;
-    row.el.classList.remove("deselected", "ignored");
-    return;
-  }
-  if (f.ignoredBy !== null) {
-    row.el.classList.add("deselected", "ignored");
-    row.checkbox.checked = false;
-    row.checkbox.disabled = true;
-    row.checkbox.title = `Excluded by ignore pattern "${f.ignoredBy}"`;
-    row.setBadge("Ignored", "mute");
-    row.setStatus("");
-    return;
-  }
-  row.checkbox.disabled = false;
-  row.checkbox.title = "";
-  row.checkbox.checked = f.checked;
-  row.el.classList.toggle("deselected", !f.checked);
-  row.el.classList.remove("ignored");
-  if (f.remote === "uploaded") {
-    row.setBadge("Uploaded", "ok");
-    row.setStatus(f.checked ? "will replace" : "already on EMBER", f.checked ? "warn" : "");
-  } else if (f.remote === "changed") {
-    row.setBadge("Changed", "warn");
-    row.setStatus(f.checked ? "will replace" : "differs on EMBER", f.checked ? "warn" : "");
-  } else if (selection.hasRemote()) {
-    row.setBadge("New", "upload");
-    row.setStatus("");
-  } else {
-    row.hideBadge();
-    row.setStatus("");
-  }
+  if (row) applyRowAppearance(row, f, selection.hasRemote());
 }
 
 // Refreshes everything derived from the selection: folder tri-states and size rollups, the
 // summary line, and the Upload button's live count.
 function refreshSelectionUI(): void {
-  const aggregates = selection.dirAggregates();
-  for (const [dirPath, dir] of dirEls) {
-    const agg = aggregates.get(dirPath);
-    if (!agg) continue;
-    dir.checkbox.checked = agg.selectable > 0 && agg.selected === agg.selectable;
-    dir.checkbox.indeterminate = agg.selected > 0 && agg.selected < agg.selectable;
-    dir.checkbox.disabled = agg.selectable === 0;
-    dir.sizeEl.textContent =
-      agg.selectable === 0
-        ? humanSize(agg.allBytes)
-        : agg.selected === agg.selectable
-          ? humanSize(agg.selectableBytes)
-          : `${humanSize(agg.selectedBytes)} of ${humanSize(agg.selectableBytes)}`;
-  }
-  const s = selection.summary();
-  const filesStrong = document.createElement("strong");
-  filesStrong.textContent = `${s.selectedFiles} of ${s.totalFiles} ${plural(s.totalFiles, "file")}`;
-  const bytesStrong = document.createElement("strong");
-  bytesStrong.textContent = humanSize(s.selectedBytes);
-  els.selectionSummary.replaceChildren(filesStrong, " selected, ", bytesStrong, ` of ${humanSize(s.totalBytes)}`);
+  renderDirRows(dirEls, selection.dirAggregates());
+  renderSelectionSummary(els.selectionSummary, selection.summary());
   updateUploadBar();
   updateUploadGate();
   updateIgnoreBoxDisabled();
@@ -1159,7 +1112,7 @@ function refreshSelectionUI(): void {
 
 /** Includes every file below a folder, or leaves them all out. The whole list is the folder "". */
 function applySubtreeChecked(dirPath: string, checked: boolean): void {
-  for (const f of selection.setSubtreeChecked(dirPath, checked)) applyRowAppearance(f);
+  for (const f of selection.setSubtreeChecked(dirPath, checked)) refreshRow(f);
   refreshSelectionUI();
 }
 
@@ -1175,32 +1128,18 @@ function updateIgnoreBoxDisabled(): void {
 }
 
 function refreshAllRows(): void {
-  for (const f of selection.files()) applyRowAppearance(f);
+  for (const f of selection.files()) refreshRow(f);
 }
 
-function renderIgnoreChips(): void {
-  els.ignoreChips.replaceChildren(
-    ...selection.patterns().map((pattern) => {
-      const chip = document.createElement("span");
-      chip.className = "ignore-chip";
-      const text = document.createElement("span");
-      text.textContent = pattern;
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.textContent = "✕";
-      remove.setAttribute("aria-label", `Stop ignoring ${pattern}`);
-      remove.addEventListener("click", () => {
-        setIgnorePatterns(selection.patterns().filter((p) => p !== pattern));
-      });
-      chip.append(text, remove);
-      return chip;
-    }),
-  );
+function showIgnoreChips(): void {
+  renderIgnoreChips(els.ignoreChips, selection.patterns(), (pattern) => {
+    setIgnorePatterns(selection.patterns().filter((p) => p !== pattern));
+  });
 }
 
 function setIgnorePatterns(patterns: string[]): void {
   selection.setPatterns(patterns);
-  renderIgnoreChips();
+  showIgnoreChips();
   refreshAllRows();
   refreshSelectionUI();
 }
@@ -1237,16 +1176,7 @@ function applyRemoteListing(listing: Map<string, number>): void {
   // Folders the archive already holds in full are the ones there's nothing left to decide
   // about, so they start collapsed; the reveal slider (see its input listener) re-expands
   // everything on demand.
-  if (!collapsedByListing) {
-    collapsedByListing = [];
-    const aggregates = selection.dirAggregates();
-    for (const [dirPath, dir] of dirEls) {
-      const agg = aggregates.get(dirPath);
-      if (!agg || agg.files === 0 || agg.uploaded < agg.files) continue;
-      dir.setExpanded(false);
-      collapsedByListing.push(dir);
-    }
-  }
+  collapsedByListing ??= collapseUploadedDirs(dirEls, selection.dirAggregates());
   let bytes = 0;
   for (const size of listing.values()) bytes += size;
   showRemoteBanner({ kind: "checked", files: listing.size, bytes });
@@ -1450,10 +1380,10 @@ async function addFiles(
     rowByFile.set(file, row);
     const selected = selection.add(file, relativePath, path, !leftOutPaths.has(path));
     // A new row looks as if its file was included, which these are not.
-    if (selected.ignoredBy !== null || !selected.checked) applyRowAppearance(selected);
+    if (selected.ignoredBy !== null || !selected.checked) refreshRow(selected);
     row.checkbox?.addEventListener("change", () => {
       selection.setChecked(file, row.checkbox!.checked);
-      applyRowAppearance(selected);
+      refreshRow(selected);
       refreshSelectionUI();
     });
   }
@@ -1527,7 +1457,7 @@ async function startUpload(): Promise<void> {
   for (const f of selectedBatch) {
     const row = rowByFile.get(f.file);
     if (!row) continue;
-    applyRowAppearance(f);
+    refreshRow(f);
     row.setStatus("");
     fileStats.set(f.file, {
       path: f.path,
@@ -1670,7 +1600,7 @@ function resetUploader(): void {
   els.selectionBar.hidden = true;
   els.remoteCheckToggle.checked = true;
   els.ignorePatternInput.value = "";
-  renderIgnoreChips();
+  showIgnoreChips();
   els.dropzoneReject.hidden = true;
 
   totalFiles = 0;

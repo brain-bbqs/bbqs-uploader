@@ -1,10 +1,16 @@
 # Changelog
 
-## 1.3.35
+## 1.3.36
 
 #### 🚀 Enhancement
 
 - Checked your incoming datasets against a public list of data ingest task force members instead of asking a separate service, and named the task force as the people to ask for access ([#138](https://github.com/brain-bbqs/bbqs-uploader/pull/138))
+
+## 1.3.35
+
+#### 🏠 Internal
+
+- Moved the drawing of the file list's rows, folders, selection summary, ignore patterns and Upload button into a module of its own, so that their previews in Storybook show the page's own code and markup instead of copies that had drifted from it ([#137](https://github.com/brain-bbqs/bbqs-uploader/pull/137))
 
 ## 1.3.34
 
