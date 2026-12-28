@@ -216,7 +216,7 @@ describe("a real (non-mock) upload batch", () => {
       expect(el("progress-footer-left").textContent).toBe("1 done, 4 errors, 2 cancelled");
     });
     expect(el("progress-footer-mid").textContent).toBe("1 replaced");
-    expect(el("progress-hash-files").textContent).toContain("6");
+    expect(el("progress-hash-files").textContent).toBe("6 of 8"); // of the batch, not of the 12 in the folder
     // The two cancelled ones are missing as well, but not the empty file, which can never be sent.
     await vi.waitFor(() => {
       expect(el("failed-files-hint").hidden).toBe(false);
