@@ -13,6 +13,7 @@ import {
   fetchArchiveUser,
   fetchDraftMetadata,
   listIncomingDandisets,
+  type OAuthTokenSet,
 } from "@brain-bbqs/ember-client";
 import { checksumCacheKey, DIGEST_BYTES, openChecksumCache } from "../../src/lib/checksum-cache";
 import { planParts } from "../../src/lib/etag";
@@ -29,6 +30,7 @@ vi.mock("@brain-bbqs/ember-client", { spy: true });
 vi.mock("../../src/lib/remote-listing", { spy: true });
 vi.mock("../../src/lib/transfer-report", { spy: true });
 
+const TOKENS: OAuthTokenSet = { accessToken: "a", refreshToken: "r", expiresAt: Number.MAX_SAFE_INTEGER };
 const SIZE = 100 * 2 ** 20; // two parts, of 64 and of 36 MB
 const parts = planParts(SIZE);
 type Content = [string, string];
@@ -127,8 +129,7 @@ const inRows = (role: string) => Array.from(document.querySelectorAll<HTMLElemen
 const badges = () => inRows("badge").map((badge) => badge.textContent);
 
 beforeAll(async () => {
-  const oauth = { accessToken: "a", refreshToken: "r", expiresAt: Number.MAX_SAFE_INTEGER };
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ dandisetId: "000123", oauth }));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ dandisetId: "000123", oauth: TOKENS }));
   vi.stubGlobal("Worker", FakeWorker);
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, text: () => Promise.resolve("") }));
   Object.defineProperty(navigator, "hardwareConcurrency", { value: 2, configurable: true });
