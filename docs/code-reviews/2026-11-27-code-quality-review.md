@@ -140,13 +140,14 @@ None: this is the first review kept at this location.
 - **Verification**: `npm run typecheck && npm test && npm run test:integration`. `tests/unit/etag-worker.test.ts:168` and `tests/unit/s3-upload.test.ts:131-145` pin the two messages that stay.
 - **Applied** together with [NV-9](#nv-9), so with the shared package's `InterruptedError`, `isInterruption` and `throwIfInterrupted` instead of helpers of this app's own. The hash worker keeps its private class, so that it does not take an interrupted read of a file for a cancel.
 
-#### ARC-5: Test-override URL parameters are read in six places <a id="arc-5"></a>
+#### ARC-5: Test-override URL parameters are read in six places (`APPLIED`) <a id="arc-5"></a>
 
 - **Location**: `src/main.ts:182-185`, `:574-577`, `:704-707`, `:810-822`, `:1073-1079`, `:1479-1485`. Each builds a `URLSearchParams` and checks for `test`. `readTestRemoteListingCount()` is called at `:639`, `:1113`, `:1202` and `:1512`. The parameter names are listed again in the table of `docs/README.md:5-20`.
 - **Issue**: eight parameter names and their parsing rules (clamping, which values mean "off") are spread through a 1,600-line file as string literals, and none can be unit-tested without booting the page. Adding one takes a new reader, its call site, a row and a paragraph in `docs/README.md` and, by the project's convention, a unit suite and an integration spec. Nothing connects those places.
 - **Proposed change**: `src/lib/test-overrides.ts` with one pure function, `readTestOverrides(search: string)`, returning a typed object (`freezeScan`, `signedOut`, `humanSubjects`, `datasets`, `remoteListingCount`, `mockUploadCount`), called with `window.location.search` at each use. Keep it per call: `tests/unit/main.smoke.test.ts:103-110` changes the query after boot and says the injection "is read per call". The two values already read once at import (`:186`, `:578`) stay that way.
 - **Confidence it's safe**: **High** for the per-call form (tried: 346 tests pass, typecheck and lint clean). Parsing once at boot instead fails one test.
 - **Verification**: `npm run typecheck && npm test && npm run test:integration`. The eight specs under `tests/integration/injections/` drive every parameter.
+- **Applied** as proposed, for the four parameters added since the review as well (`slow_transfer`, `long_upload`, `stalled_upload`, `failed_files`). A unit test keeps the module and the table of `docs/README.md` together: each parameter has to appear in a row there.
 
 #### ARC-6: The MD5 digest length is a constant in one module and a bare 16 in two others (`APPLIED`) <a id="arc-6"></a>
 
@@ -214,15 +215,16 @@ None: this is the first review kept at this location.
 - **Verification**: `npm run typecheck && npm test`.
 - **Applied**, with the start time and the start of the clock in one `PhaseStart` value (from `startPhase()`) rather than two arguments, since a report written mid-upload needs both for a file still in flight.
 
-#### DUP-3: "List what the archive holds" is written out in two functions <a id="dup-3"></a>
+#### DUP-3: "List what the archive holds" is written out in two functions (`APPLIED`) <a id="dup-3"></a>
 
 - **Location**: `src/main.ts:1128-1138` (`refreshRemoteListing`), `:1219-1229` (`loadRemoteBrowse`).
 - **Issue**: the same eleven lines. Show the checking banner, `ensureFreshOAuth()`, `listRemoteFiles(currentConfig())`, drop a stale result by `remoteCheckSeq`, warn with the same text, show the failed banner. Only the success call differs.
 - **Proposed change**: `async function withRemoteListing(seq, onListing)` holding those lines, with `await onListing(listing)` inside the `try`. What precedes the block differs between the callers (`:1124-1127`, `:1216-1218`) and stays in them. Do not shape the helper as "return the listing or null": that moves the callback outside the `try` and opens a gap between the stale check and the apply.
 - **Confidence it's safe**: **High**. Tried: 346 tests pass. Removing either stale check or the checking banner from the helper fails tests in `tests/unit/main.remote-real.test.ts`.
 - **Verification**: `npm run typecheck && npm test && npm run test:integration`.
+- **Applied** as proposed.
 
-#### DUP-4: Small bodies repeated within `src/main.ts` <a id="dup-4"></a>
+#### DUP-4: Small bodies repeated within `src/main.ts` (`APPLIED`) <a id="dup-4"></a>
 
 - **Location and proposed change**, one helper each:
   - Subtree toggle and refresh: `:1250-1251`, `:1550-1551`, `:1554-1555`. Helper: `applySubtreeChecked(dirPath, checked)`.
@@ -234,14 +236,16 @@ None: this is the first review kept at this location.
 - **Issue**: each is one statement sequence written more than once. The reset copies are the likeliest to drift: a field added to `RateTracker` must also be added at `:1446-1451`, and no test pins what Reset zeroes.
 - **Confidence it's safe**: **High**. Tried for the zero states (346 tests pass; nothing holds a reference to `hashRate`, `uploadRate` or `counts` across a reset). The others are textual.
 - **Verification**: `npm run typecheck && npm test && npm run test:integration`.
+- **Applied**, in a slightly different shape at three places. The helper that aborts everything is `abortAll()`, because "Cancel all" does more than that, and it also resets the watching for slow, stalled and long uploads, which both callers did by now. `clearFileList()` took the place of `clearRemoteBrowse()`: with nothing on the page it changes nothing, so it needs no check. The signed-out picker state is written once, for `!isSignedIn()`, without a helper.
 
-#### DUP-5: English plurals are formed inline at seven sites <a id="dup-5"></a>
+#### DUP-5: English plurals are formed inline at seven sites (`APPLIED`) <a id="dup-5"></a>
 
 - **Location**: `src/main.ts:476`, `:890`, `:952`, `:1059`, `:1064`, `:1274`; `src/ui/fileTree.ts:190`. Again in `stories/selectionCard.ts:100`, `:236` and `stories/UploadCard.stories.ts:51`.
 - **Issue**: `file${n === 1 ? "" : "s"}` is written out each time. Neither shared package exports a pluralizer.
 - **Proposed change**: `plural(count: number, noun: string): string` in a small `src/lib/` module that both layers import. It returns the noun form only, because at `:952` the number that decides the plural is not the one printed next to the noun.
 - **Confidence it's safe**: **High**. The strings are pinned exactly for the Upload button, the banners, the "more files" rows and the error count (for example `tests/unit/main.real-upload.test.ts:225`, `tests/unit/fileTree.dom.test.ts:179-206`). The folder statistics and the selection summary are not pinned for the singular.
 - **Verification**: `npm run typecheck && npm test && npm run test:integration`.
+- **Applied** as proposed, in `src/lib/plural.ts`, and to two sites added since the review: the message about failed files, and the hours and days in `src/lib/long-upload.ts`.
 
 #### DUP-6: Test preambles and fixtures repeated across suites <a id="dup-6"></a>
 

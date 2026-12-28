@@ -5,17 +5,12 @@ import {
   matchIgnorePattern,
   type SelectionModel,
 } from "../../src/lib/selection";
-
-function fakeFile(name: string, size: number): File {
-  const file = new File([], name);
-  Object.defineProperty(file, "size", { value: size, configurable: true });
-  return file;
-}
+import { createMockFile } from "../../src/lib/mockUpload";
 
 function modelWith(entries: [relativePath: string, name: string, size: number][]) {
   const model = createSelectionModel();
   const files = entries.map(([relativePath, name, size]) => {
-    const file = fakeFile(name, size);
+    const file = createMockFile(name, size);
     const path = ["sourcedata/raw", relativePath, name].filter(Boolean).join("/");
     model.add(file, relativePath, path);
     return file;
@@ -184,7 +179,7 @@ describe("createSelectionModel", () => {
   it("can add a file as left out, which outlasts an ignore pattern", () => {
     const model = createSelectionModel();
     model.setPatterns(["*.tmp"]);
-    const file = fakeFile("notes.tmp", 10);
+    const file = createMockFile("notes.tmp", 10);
     model.add(file, "a", "sourcedata/raw/a/notes.tmp", false);
     model.setPatterns([]);
     expect(model.summary().selectedFiles).toBe(0);

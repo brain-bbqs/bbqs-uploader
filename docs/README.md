@@ -24,6 +24,7 @@
 | `?test&freeze_scan`                     | Every staged file hangs mid-scan once "Upload" is clicked               | [Open](https://upload.brain-bbqs.org/?test&freeze_scan)                     |
 
 `?test` alone (without one of the above) is a no-op that never changes anything by itself.
+`src/lib/test-overrides.ts` reads the parameters.
 
 Fake datasets use negative identifiers (e.g. `-000001`) so they're never mistaken for real ones.
 Sign-in state is untouched and nothing is written to `localStorage`, so all of the above are safe to try at any time, whether or not you're actually signed in.

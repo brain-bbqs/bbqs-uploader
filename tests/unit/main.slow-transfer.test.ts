@@ -179,6 +179,23 @@ describe("the slow-transfer hint", () => {
     el("reset-all-btn").click();
   });
 
+  it("is gone after a Reset, and so are the speeds, for the next batch to start with its own", async () => {
+    const speeds = () => [el("progress-hash-rate").textContent, el("progress-upload-rate").textContent];
+    await startBatch("a.bin");
+    await runAt(30 * 1024 * 1024, [0, 40], scanned);
+    await finishScans();
+    await runAt(4 * 1024 * 1024, [0, 65], uploaded);
+    expect(speeds()).not.toContain("—");
+    expect(hint().hidden).toBe(false);
+
+    el("reset-all-btn").click();
+    await flushMicrotasks();
+    await startBatch("b.bin");
+    expect(speeds()).toEqual(["—", "—"]);
+    expect(hint().hidden).toBe(true);
+    el("reset-all-btn").click();
+  });
+
   it("goes away on Cancel even when an upload is slow to stop, and no waiting file takes its turn", async () => {
     await startBatch("first.bin", "lingering.bin", "waiting.bin");
     await finishScans();

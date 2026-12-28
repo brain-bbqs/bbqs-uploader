@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.33
+
+#### 🏠 Internal
+
+- Gave steps that the page's code repeated one helper each: listing what a dataset holds, stopping everything, clearing the file list, including or leaving out a folder, and the plural of a counted word ([#135](https://github.com/brain-bbqs/bbqs-uploader/pull/135))
+
 ## 1.3.32
 
 #### 🐛 Bug Fix

@@ -1,3 +1,4 @@
+import { plural } from "./plural";
 import type { TimeLeft } from "./time-left";
 
 /** What to tell the user about an upload that takes hours, whatever its speed. */
@@ -88,7 +89,7 @@ export function createLongUploadNote(): LongUploadNote {
       }
       const { count, unit, isMinimum } = stated;
       if (count === 0) return "";
-      const time = `${count} ${unit === HOUR ? "hour" : "day"}${count === 1 ? "" : "s"}`;
+      const time = `${count} ${plural(count, unit === HOUR ? "hour" : "day")}`;
       return `${isMinimum ? "At least" : "About"} ${time} left`;
     },
   };

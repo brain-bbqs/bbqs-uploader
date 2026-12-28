@@ -2,6 +2,7 @@
 // include/exclude tree with ignore patterns, and an Upload button carrying the live selection.
 // Fully interactive, against the deterministic fixture dataset and archive listing.
 import { humanSize } from "@brain-bbqs/utils";
+import { plural } from "../src/lib/plural";
 import { FIXTURE_FOLDER_NAME, localFolderFixture, remoteListingFixture } from "./fixtures";
 import { buildRemoteBanner, buildSelectionTree } from "./selectionCard";
 import { withCard, withTheme } from "./utils";
@@ -48,7 +49,7 @@ function buildUploadCard(): HTMLElement {
       patterns: ["*.tmp", "*.log"],
       remote: listing,
       onSummary: (s) => {
-        uploadBtn.textContent = `Upload ${s.selectedFiles} file${s.selectedFiles === 1 ? "" : "s"} (${humanSize(s.selectedBytes)})`;
+        uploadBtn.textContent = `Upload ${s.selectedFiles} ${plural(s.selectedFiles, "file")} (${humanSize(s.selectedBytes)})`;
         uploadBtn.disabled = s.selectedFiles === 0;
       },
     }),

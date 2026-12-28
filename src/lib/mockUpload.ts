@@ -47,7 +47,7 @@ function randomFileName(index: number): string {
  * defined as an own property that shadows `Blob.prototype`'s accessor, which every reader here
  * (humanSize, the progress bars, etc.) reaches through ordinary `file.size` access.
  */
-function createMockFile(name: string, size: number): File {
+export function createMockFile(name: string, size: number): File {
   const file = new File([], name);
   Object.defineProperty(file, "size", { value: size, configurable: true });
   return file;
