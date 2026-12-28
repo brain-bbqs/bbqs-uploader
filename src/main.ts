@@ -996,7 +996,7 @@ function applyDatasetList(datasets: IncomingDandiset[]): void {
   currentDatasets = datasets;
   if (!datasets.length) {
     setDandisetPlaceholder(
-      "You have not been added to any direct-upload datasets; please reach out to EMBER/BBQS admins to request this.",
+      "You have not been added to any direct-upload datasets; please reach out to the BBQS data ingest task force to request this.",
     );
     return;
   }
@@ -1050,7 +1050,7 @@ async function refreshDandisetOptions(): Promise<void> {
   void refreshIdentity(els, () => fetchArchiveUser(currentConfig()));
   setDandisetPlaceholder("Loading your incoming datasets…");
   try {
-    // Candidates whose admin check could not complete are left out without a console warning;
+    // Candidates whose owner check could not complete are left out without a console warning;
     // the result's `unverified` count is not surfaced in the picker yet.
     const { datasets } = await listIncomingDandisets(currentConfig(), { onUnverified: () => {} });
     applyDatasetList(datasets);

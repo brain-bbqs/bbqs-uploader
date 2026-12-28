@@ -22,7 +22,7 @@ for (const theme of ["light", "dark"] as const) {
 
       await expect(page.locator("#dandiset-message")).toBeVisible();
       await expect(page.locator("#dandiset-message")).toHaveText(
-        "You have not been added to any direct-upload datasets; please reach out to EMBER/BBQS admins to request this.",
+        "You have not been added to any direct-upload datasets; please reach out to the BBQS data ingest task force to request this.",
       );
       await expect(page.locator("#dandiset-single")).toBeHidden();
       await expect(page.locator("#dandiset-id")).toBeHidden();

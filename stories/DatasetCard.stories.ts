@@ -4,7 +4,7 @@ type Mode = "signed-out" | "zero" | "dropdown" | "single";
 
 const MESSAGE_TEXT: Record<"signed-out" | "zero", string> = {
   "signed-out": "Please sign in to see your incoming datasets.",
-  zero: "You have not been added to any direct-upload datasets; please reach out to EMBER/BBQS admins to request this.",
+  zero: "You have not been added to any direct-upload datasets; please reach out to the BBQS data ingest task force to request this.",
 };
 
 function buildDatasetCard(mode: Mode): HTMLElement {

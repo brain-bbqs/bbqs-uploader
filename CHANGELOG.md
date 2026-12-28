@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.35
+
+#### 🚀 Enhancement
+
+- Checked your incoming datasets against a public list of data ingest task force members instead of asking a separate service, and named the task force as the people to ask for access ([#138](https://github.com/brain-bbqs/bbqs-uploader/pull/138))
+
 ## 1.3.34
 
 #### 🏠 Internal

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { jsonResponse, routeFetch } from "@brain-bbqs/test-utils/vitest";
-import { listIncomingDandisets, type ArchiveConfig } from "@brain-bbqs/ember-client";
+import { listIncomingDandisets, TASK_FORCE_URL, type ArchiveConfig } from "@brain-bbqs/ember-client";
 
 // listIncomingDandisets lives in @brain-bbqs/ember-client, whose own suite covers it in full. This
 // suite pins the one property SECURITY.md promises about it from this app's side, so a package
@@ -13,14 +13,12 @@ const cfg: ArchiveConfig = {
   dandisetId: "",
 };
 
-const ADMIN_CHECK_PREFIX = "https://uploader-codycbakerphd.pythonanywhere.com/admin-owned/";
-
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
 describe("listIncomingDandisets, as the dataset picker calls it", () => {
-  it("sends the access token to the archive but never to the admin-check service", async () => {
+  it("sends the access token to the archive but never to where the task force list is", async () => {
     const fetchMock = vi.fn(
       routeFetch([
         {
@@ -31,7 +29,8 @@ describe("listIncomingDandisets, as the dataset picker calls it", () => {
             ],
           }),
         },
-        { match: (url) => url.startsWith(ADMIN_CHECK_PREFIX), respond: jsonResponse({ adminOwned: true }) },
+        { match: "/dandisets/000100/users/", respond: jsonResponse([{ username: "a-member" }]) },
+        { match: TASK_FORCE_URL, respond: jsonResponse({ members: ["a-member"] }) },
       ]),
     );
     vi.stubGlobal("fetch", fetchMock);
@@ -42,11 +41,12 @@ describe("listIncomingDandisets, as the dataset picker calls it", () => {
     const [listUrl, listInit] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(listUrl).toBe("https://api-dandi.emberarchive.org/api/dandisets/?user=me&embargoed=true&page_size=1000");
     expect((listInit.headers as Record<string, string>).Authorization).toBe("Bearer token-1");
-    const adminCheckCall = fetchMock.mock.calls.find(([url]) => String(url) === `${ADMIN_CHECK_PREFIX}000100`);
-    expect(adminCheckCall?.[1]).toBe(undefined);
+    const ownersCall = fetchMock.mock.calls.find(([url]) => String(url) === `${cfg.api}/dandisets/000100/users/`);
+    expect((ownersCall?.[1]?.headers as Record<string, string>).Authorization).toBe("Bearer token-1");
+    expect(fetchMock.mock.calls.filter(([url]) => !String(url).startsWith(cfg.api))).toEqual([[TASK_FORCE_URL]]);
   });
 
-  it("fails closed, silently, when the admin-check service cannot answer", async () => {
+  it("fails closed, silently, when the task force list cannot be read", async () => {
     const warn = vi.spyOn(console, "warn");
     vi.stubGlobal(
       "fetch",
@@ -60,7 +60,8 @@ describe("listIncomingDandisets, as the dataset picker calls it", () => {
               ],
             }),
           },
-          { match: (url) => url.startsWith(ADMIN_CHECK_PREFIX), respond: () => Promise.reject(new TypeError("down")) },
+          { match: "/dandisets/000100/users/", respond: jsonResponse([{ username: "a-member" }]) },
+          { match: TASK_FORCE_URL, respond: () => Promise.reject(new TypeError("down")) },
         ]),
       ),
     );
