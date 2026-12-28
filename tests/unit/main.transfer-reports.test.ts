@@ -14,7 +14,7 @@ import {
   type OAuthTokenSet,
 } from "@brain-bbqs/ember-client";
 import { ERROR_REPORT_DELAY_MS, FIRST_REPORT_MS, REPORT_INTERVAL_MS } from "../../src/lib/batch-reporter";
-import { createHashPool } from "../../src/lib/etag-worker";
+import { createHashPool } from "../../src/lib/hash-pool";
 import { ensureFreshToken, handleRedirectCallback } from "../../src/lib/oauth";
 import { listRemoteFiles } from "../../src/lib/remote-listing";
 import { STORAGE_KEY } from "../../src/lib/settings";
@@ -23,7 +23,7 @@ import type { UploadOutcome } from "../../src/lib/upload-outcome";
 import { uploadFile } from "../../src/ui/processFile";
 
 vi.mock("../../src/lib/oauth");
-vi.mock("../../src/lib/etag-worker");
+vi.mock("../../src/lib/hash-pool");
 vi.mock("@brain-bbqs/ember-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@brain-bbqs/ember-client")>()),
   fetchArchiveUser: vi.fn(),

@@ -57,10 +57,10 @@ import {
   DEFAULT_REVEAL_COUNT,
   type DirRowEls,
 } from "./ui/fileTree";
-import { createHashPool } from "./lib/etag-worker";
+import { createHashPool } from "./lib/hash-pool";
 import { openChecksumCache, checksumCacheKey } from "./lib/checksum-cache";
 import { planParts } from "./lib/etag";
-import { runUploads, sortForScan } from "./lib/batch-order";
+import { runUploads, sortForHashing } from "./lib/batch-order";
 import { createLongUploadNote, createStallWatch } from "./lib/long-upload";
 import { newRateTracker, updateRate, type RateTracker } from "./lib/progress-rate";
 import { createTimeLeftEstimate, type TimeLeft } from "./lib/time-left";
@@ -551,7 +551,7 @@ function currentTimeLeft(): TimeLeft | null {
       : null;
   }
   return timeLeftEstimate.timeLeft({
-    scan: slowTransfer.secondsLeft("drive"),
+    hash: slowTransfer.secondsLeft("drive"),
     upload: slowTransfer.secondsLeft("network"),
     uploadBytesPerSec: slowTransfer.bytesPerSec("network"),
   });
@@ -566,17 +566,17 @@ function currentSlowTransfer(): SlowTransfer | null {
 }
 
 function phaseProgress(): Record<TransferSide, PhaseProgress> {
-  const scanning = activeHashes.size > 0;
+  const hashing = activeHashes.size > 0;
   const uploading = uploadingFiles.size > 0;
   return {
     drive: {
-      status: scanning ? "running" : "over",
+      status: hashing ? "running" : "over",
       bytesLeft: totalBytes - hashDoneBytes - hashBytesGivenUp,
     },
     network: {
       // A file is only sent once its own scan is done, and with one upload at a time nothing is being
       // sent between two files.
-      status: uploading ? "running" : scanning || uploadBatchActive() ? "waiting" : "over",
+      status: uploading ? "running" : hashing || uploadBatchActive() ? "waiting" : "over",
       bytesLeft: totalBytes - uploadDoneBytes - uploadBytesGivenUp,
     },
   };
@@ -1367,7 +1367,7 @@ async function startUpload(): Promise<void> {
   }
   // Hashing for the whole batch starts here, up front: the hash pool takes the files one after
   // another, and the per-file uploads below, in the same order, each await their own file's job.
-  for (const { file, row, relativePath } of sortForScan(batch)) startHashing(file, row, relativePath);
+  for (const { file, row, relativePath } of sortForHashing(batch)) startHashing(file, row, relativePath);
   // A batch can outlast the access token, so each of its requests asks for the one to use.
   const cfg: SessionConfig = { ...currentConfig(), currentToken };
   const seq = resetSeq;
@@ -1390,12 +1390,12 @@ async function startUpload(): Promise<void> {
     // Wait out this file's own scan before counting it toward the upload phase's "active"
     // signal — until then it isn't moving any bytes yet, regardless of how many other files in
     // the batch already are. The hash job itself is unaffected by awaiting it again once settled.
-    const scanned = await job.promise.then(
+    const hashed = await job.promise.then(
       () => true,
       () => false,
     );
     if (seq !== resetSeq) return;
-    if (!scanned) {
+    if (!hashed) {
       // Given up when its scan ended; from here on the outcome below accounts for its bytes.
       uploadBytesGivenUp -= file.size;
       timeLeftEstimate.add(file.size, 1);
@@ -1667,14 +1667,14 @@ els.cancelAllBtn.addEventListener("click", () => {
   waitingUploads.clear();
 });
 els.resetAllBtn.addEventListener("click", resetUploader);
-els.clearScanCacheBtn.addEventListener("click", () => {
+els.clearChecksumCacheBtn.addEventListener("click", () => {
   void checksumCache.clear();
-  const original = els.clearScanCacheBtn.textContent;
-  els.clearScanCacheBtn.disabled = true;
-  els.clearScanCacheBtn.textContent = "Checksum cache cleared";
+  const original = els.clearChecksumCacheBtn.textContent;
+  els.clearChecksumCacheBtn.disabled = true;
+  els.clearChecksumCacheBtn.textContent = "Scan cache cleared";
   window.setTimeout(() => {
-    els.clearScanCacheBtn.disabled = false;
-    els.clearScanCacheBtn.textContent = original;
+    els.clearChecksumCacheBtn.disabled = false;
+    els.clearChecksumCacheBtn.textContent = original;
   }, 1500);
 });
 window.addEventListener("beforeunload", (e) => {

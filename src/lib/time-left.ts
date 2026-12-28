@@ -30,7 +30,7 @@ export interface TimedUpload {
 /** What is known about a batch from elsewhere, null for what is not. */
 export interface BatchPace {
   /** The seconds until all files are scanned. */
-  scan: number | null;
+  hash: number | null;
   /** The seconds until all bytes are sent, by the speed of the large files. */
   upload: number | null;
   /** The speed of the upload, whichever files it sends. */
@@ -121,7 +121,7 @@ export function createTimeLeftEstimate(uploads: number): TimeLeftEstimate {
         },
       };
     },
-    timeLeft({ scan, upload, uploadBytesPerSec }) {
+    timeLeft({ hash, upload, uploadBytesPerSec }) {
       const { small, medium, large } = left;
       // Files that wait for the connection seem to be sent slowly. In all they take no longer than their
       // bytes at the speed of the whole upload.
@@ -134,7 +134,7 @@ export function createTimeLeftEstimate(uploads: number): TimeLeftEstimate {
       const partOfMost = most === large.bytes ? upload : most === medium.bytes ? sendingMedium : requests;
       return {
         // These run side by side, so the longest one counts.
-        seconds: Math.max(scan ?? 0, upload ?? 0, (requests ?? 0) + (sendingSmall ?? 0) + (sendingMedium ?? 0)),
+        seconds: Math.max(hash ?? 0, upload ?? 0, (requests ?? 0) + (sendingSmall ?? 0) + (sendingMedium ?? 0)),
         // Until the files with most of the bytes that are left are known.
         isMinimum: partOfMost === null,
       };

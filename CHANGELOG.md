@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.38
+
+#### 🚀 Enhancement
+
+- Used the word "scan" on the page for one thing only, the reading of your files before their upload: the button at the bottom reads "Clear scan cache" now instead of "Clear checksum cache", a message about a changed file says "scanned" instead of "hashing", and the hint for dropping a folder says that its contents are "listed" first ([#140](https://github.com/brain-bbqs/bbqs-uploader/pull/140))
+
+#### 🏠 Internal
+
+- Called the same step "hash" in the names in the code, also in those of two files that were called after the etag ([#140](https://github.com/brain-bbqs/bbqs-uploader/pull/140))
+
 ## 1.3.37
 
 #### 🏠 Internal

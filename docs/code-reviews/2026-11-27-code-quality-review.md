@@ -404,7 +404,7 @@ None: this is the first review kept at this location.
 - **To decide**: single-folder staging as a rule (then guard a second call, and reset between picks in the tests), or a supported append.
 - **Applied**: one folder at a time, the one given last. A folder replaces the one before it, also while that is still being read or drawn, and "Reset" and "Change folder" stop a drawing. The inferred case was real, and so was a second one: the dropzone also stayed up while a dropped folder was still being read, which takes longer than drawing it. It now makes way as soon as a folder has been read. The tests that added a second folder upload one folder in several batches instead.
 
-#### NV-8: The first pipeline phase goes by four names, some of them public <a id="nv-8"></a>
+#### NV-8: The first pipeline phase goes by four names, some of them public (`APPLIED`) <a id="nv-8"></a>
 
 - **Location**:
   - "scan": the page text (`index.html:243`, `:257`), the badge kind `scan`, the `--scan` color, the id `clear-scan-cache-btn`, the URL parameter `freeze_scan`.
@@ -415,6 +415,7 @@ None: this is the first review kept at this location.
 - **Why it is not a quality change**: the ids, the schema fields, the IndexedDB name and the URL parameter are public surface (tests, stored data, readers of the report).
 - **To decide**: a convention, for example "scan" for what the user sees and "hash" in code, applied to internal names during ARC-1; and whether the schema's next major version aligns its two fields.
 - **Decided**: "scan" in what the user sees and "hash" in internal names, applied during ARC-1. Stored data, report fields and the URL parameter keep their names.
+- **Applied** after the three steps of [ARC-1](#arc-1), in [#140](https://github.com/brain-bbqs/bbqs-uploader/pull/140). On the page: the button "Clear scan cache" with its tooltip, and the message about a file that changes in the meantime. The hint for dropping a folder said "scanned" for the listing of its contents and says "listed" now. In the code: the two files of the hash pool (`hash-pool.ts` and `hash.worker.ts`), `sortForHashing`, the class `progress-phase--hash` and a few variables. "Checksum" remains the word for the stored values, so the cache is called like its database and the report's field, and the button's id says so, too. The badge kind `scan` and the color `--scan` belong to the shared package.
 
 #### NV-9: The S3 path signals cancellation with a plain `Error` (`APPLIED`) <a id="nv-9"></a>
 
@@ -443,7 +444,7 @@ Under the project's rules, each pull request that touches `src/` or `configs/` n
 5. **Renames**: CL-1, CL-2, CL-3. Later than ARC-1 (fewer places to rename) and, if NV-2 is accepted, after it (misses in tests and stories then fail the type check).
 6. **Tests and CI configuration**: DUP-6, DC-4. Verify with `npm test && npm run test:integration`; DC-4 has no local check.
 
-The Needs verification items are all applied or decided, as noted at each. NV-8 goes with group 4.
+The Needs verification items are all applied, as noted at each.
 
 ## Not changed (deliberately)
 

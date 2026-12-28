@@ -88,7 +88,7 @@ export function getElements() {
     cancelAllBtn: required<HTMLButtonElement>("cancel-all-btn"),
     resetAllBtn: required<HTMLButtonElement>("reset-all-btn"),
     viewDatasetLink: required<HTMLAnchorElement>("view-dataset-link"),
-    clearScanCacheBtn: required<HTMLButtonElement>("clear-scan-cache-btn"),
+    clearChecksumCacheBtn: required<HTMLButtonElement>("clear-checksum-cache-btn"),
     longUploadNote: required<HTMLDivElement>("long-upload-note"),
     longUploadTime: required<HTMLElement>("long-upload-time"),
     speedTipsBtn: required<HTMLButtonElement>("speed-tips-btn"),

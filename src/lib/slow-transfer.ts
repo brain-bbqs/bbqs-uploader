@@ -273,7 +273,7 @@ export function createSlowTransferMonitor(): SlowTransferMonitor {
     ),
   };
   let shown: SlowTransfer | null = null;
-  let wasScanning = false;
+  let wasHashing = false;
 
   // While the scan runs, it and the upload share the drive, so its speed says nothing about how much
   // of the drive the upload gets.
@@ -319,10 +319,10 @@ export function createSlowTransferMonitor(): SlowTransferMonitor {
       phases[side].addBytes(now, bytes, fileSize);
     },
     check(now, progress) {
-      const scanning = progress.drive.status !== "over";
+      const hashing = progress.drive.status !== "over";
       // Also at the first check after the scan, for what was sent since the last one.
-      if (scanning || wasScanning) phases.network.shareDrive();
-      wasScanning = scanning;
+      if (hashing || wasHashing) phases.network.shareDrive();
+      wasHashing = hashing;
       const slow = pick(
         phases.drive.check(now, progress.drive),
         phases.network.check(now, progress.network),
@@ -341,7 +341,7 @@ export function createSlowTransferMonitor(): SlowTransferMonitor {
       phases.drive.reset();
       phases.network.reset();
       shown = null;
-      wasScanning = false;
+      wasHashing = false;
     },
   };
 }

@@ -14,7 +14,7 @@ function buildDropzone(state: DropzoneState): HTMLElement {
         Drop your dataset folder here, or
         <button type="button" class="dz-browse">browse for a folder</button>.
       </p>
-      <p class="dz-hint">Everything inside the folder is scanned first; you choose what to include next.</p>
+      <p class="dz-hint">Everything inside the folder is listed first; you choose what to include next.</p>
       <p class="dz-reject" ${state === "rejected" ? "" : "hidden"}>
         Individual files can't be uploaded on their own.<br /><br />Drop the folder that contains them instead.
       </p>

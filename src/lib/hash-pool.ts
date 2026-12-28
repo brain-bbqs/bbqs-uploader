@@ -60,7 +60,7 @@ interface InFlightPart {
 }
 
 function spawn(onResponse: (worker: Worker, msg: HashWorkerResponse) => void): Worker {
-  const worker = new Worker(new URL("../workers/etag.worker.ts", import.meta.url), { type: "module" });
+  const worker = new Worker(new URL("../workers/hash.worker.ts", import.meta.url), { type: "module" });
   worker.addEventListener("message", (e: MessageEvent<HashWorkerResponse>) => onResponse(worker, e.data));
   return worker;
 }

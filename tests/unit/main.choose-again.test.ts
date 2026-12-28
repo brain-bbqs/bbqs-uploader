@@ -5,10 +5,10 @@
 import "fake-indexeddb/auto";
 import { beforeAll, expect, it, vi } from "vitest";
 import { bootMain, el, fakeFolderFile, pickFolder } from "./helpers/mainHarness";
-import { createHashPool } from "../../src/lib/etag-worker";
+import { createHashPool } from "../../src/lib/hash-pool";
 import { uploadFile } from "../../src/ui/processFile";
 
-vi.mock("../../src/lib/etag-worker");
+vi.mock("../../src/lib/hash-pool");
 vi.mock("../../src/ui/processFile", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/ui/processFile")>()),
   uploadFile: vi.fn(),

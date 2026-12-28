@@ -5,5 +5,5 @@ import { createEtag } from "@brain-bbqs/ember-client";
 // the package directly.
 export const { planParts, hashPart, computeDandiEtag } = createEtag({
   emptyFile: "Empty files cannot be uploaded to EMBER.",
-  fileChanged: "File changed on disk while hashing — please re-add it.",
+  fileChanged: "File changed on disk while it was scanned; please re-add it.",
 });

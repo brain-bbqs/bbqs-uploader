@@ -1,6 +1,6 @@
 import { errorMessage } from "@brain-bbqs/utils";
 import { hashPart } from "../lib/etag";
-import type { HashWorkerRequest, HashWorkerResponse } from "../lib/etag-worker";
+import type { HashWorkerRequest, HashWorkerResponse } from "../lib/hash-pool";
 
 // Cast rather than reference the "webworker" lib, which conflicts with the app's "DOM" lib
 // in a single tsconfig (both declare an incompatible global `self`).

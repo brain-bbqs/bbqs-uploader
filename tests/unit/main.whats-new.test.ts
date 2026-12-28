@@ -124,12 +124,12 @@ describe("header extras", () => {
     expect(submit.defaultPrevented).toBe(true);
   });
 
-  it("Clear checksum cache confirms inline, then restores the button", async () => {
-    const btn = el<HTMLButtonElement>("clear-scan-cache-btn");
+  it("Clear scan cache confirms inline, then restores the button", async () => {
+    const btn = el<HTMLButtonElement>("clear-checksum-cache-btn");
     const original = btn.textContent;
     btn.click();
     expect(btn.disabled).toBe(true);
-    expect(btn.textContent).toBe("Checksum cache cleared");
+    expect(btn.textContent).toBe("Scan cache cleared");
 
     // The label restores on a real 1500ms timer.
     await vi.waitFor(
