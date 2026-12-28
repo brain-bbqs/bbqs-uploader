@@ -1,6 +1,6 @@
 // The retained include/exclude model behind the file tree's checkboxes: which files are selected
 // for upload, which are excluded by an ignore pattern, and how each compares to what the archive
-// already holds. Pure state + queries; all DOM wiring lives in main.ts.
+// already holds. Pure state + queries; src/ui/selectionView.ts draws it, and main.ts wires the two.
 
 export type RemoteState = "uploaded" | "changed" | null;
 

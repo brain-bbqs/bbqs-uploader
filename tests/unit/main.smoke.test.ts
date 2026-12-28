@@ -92,13 +92,27 @@ describe("main.ts boot", () => {
     expect(badges.map((b) => b.textContent)).toEqual(["Ignored", "Ignored"]);
     expect(document.querySelector(".ignore-chip")?.textContent).toContain("*.bin");
 
+    // Taking away one of two patterns keeps the other one, and frees the files that it left out.
+    input.value = "notes.txt";
+    el("ignore-pattern-add").click();
+    await waitForSummary("0 of 3 files");
+    document.querySelectorAll<HTMLButtonElement>(".ignore-chip button")[1].click();
+    await waitForSummary("1 of 3 files");
+    expect(el("ignore-chips").textContent).toBe("*.bin✕");
+    const notes = document.querySelector('#file-list [title$="notes.txt"]')!;
+    expect(notes.classList.contains("ignored")).toBe(false);
+    expect(notes.querySelector(".select-check")).toMatchObject({ disabled: false, title: "" });
+
     document.querySelector<HTMLButtonElement>(".ignore-chip button")!.click();
     await waitForSummary("3 of 3 files");
     expect(document.querySelector(".ignore-chip")).toBe(null);
   });
 
   it("Reset returns to the empty dropzone state", () => {
+    el<HTMLInputElement>("ignore-pattern-input").value = "*.bin";
+    el("ignore-pattern-add").click();
     el("reset-all-btn").click();
+    expect(el("ignore-chips").textContent).toBe("");
     expect(document.querySelectorAll("#file-list .file-item")).toHaveLength(0);
     expect(el("folder-summary").hidden).toBe(true);
     expect(el("selection-bar").hidden).toBe(true);
