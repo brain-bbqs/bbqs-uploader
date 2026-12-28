@@ -18,20 +18,9 @@ import { STORAGE_KEY } from "../../src/lib/settings";
 import { uploadTransferReport } from "../../src/lib/transfer-report";
 
 vi.mock("../../src/lib/oauth");
-vi.mock("@brain-bbqs/ember-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@brain-bbqs/ember-client")>()),
-  fetchArchiveUser: vi.fn(),
-  listIncomingDandisets: vi.fn(),
-  fetchDraftMetadata: vi.fn(),
-}));
-vi.mock("../../src/lib/remote-listing", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/lib/remote-listing")>()),
-  listRemoteFiles: vi.fn(),
-}));
-vi.mock("../../src/lib/transfer-report", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/lib/transfer-report")>()),
-  uploadTransferReport: vi.fn(),
-}));
+vi.mock("@brain-bbqs/ember-client", { spy: true });
+vi.mock("../../src/lib/remote-listing", { spy: true });
+vi.mock("../../src/lib/transfer-report", { spy: true });
 
 const SEEDED_TOKENS: OAuthTokenSet = {
   accessToken: "seeded-access",
@@ -40,10 +29,6 @@ const SEEDED_TOKENS: OAuthTokenSet = {
 };
 
 beforeAll(async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(() => Promise.reject(new Error("network disabled in test"))),
-  );
   localStorage.setItem(STORAGE_KEY, JSON.stringify({ dandisetId: "000123", oauth: SEEDED_TOKENS }));
   vi.mocked(handleRedirectCallback).mockResolvedValue(null);
   vi.mocked(ensureFreshToken).mockImplementation((current) => Promise.resolve(current));

@@ -108,6 +108,22 @@ describe("main.ts boot", () => {
     expect(document.querySelector(".ignore-chip")).toBe(null);
   });
 
+  it("counts in a folder's size only what can be selected, or all of it when nothing can", () => {
+    const input = el<HTMLInputElement>("ignore-pattern-input");
+    const dirSizes = () => Array.from(document.querySelectorAll("#file-list .dir-size"), (size) => size.textContent);
+    expect(dirSizes()).toEqual(["3 B", "2 B"]);
+
+    input.value = "a.bin";
+    el("ignore-pattern-add").click();
+    expect(dirSizes()).toEqual(["2 B", "1 B"]);
+    document.querySelector<HTMLInputElement>('#file-list [title$="b.bin"] .select-check')!.click();
+    expect(dirSizes()).toEqual(["1 B of 2 B", "0 B of 1 B"]);
+
+    input.value = "b.bin";
+    el("ignore-pattern-add").click();
+    expect(dirSizes()).toEqual(["1 B", "2 B"]);
+  });
+
   it("Reset returns to the empty dropzone state", () => {
     el<HTMLInputElement>("ignore-pattern-input").value = "*.bin";
     el("ignore-pattern-add").click();

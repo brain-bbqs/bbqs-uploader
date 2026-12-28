@@ -19,10 +19,7 @@ import type { UploadOutcome } from "../../src/lib/upload-outcome";
 import { uploadFile } from "../../src/ui/processFile";
 
 vi.mock("../../src/lib/hash-pool");
-vi.mock("../../src/ui/processFile", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/ui/processFile")>()),
-  uploadFile: vi.fn(),
-}));
+vi.mock("../../src/ui/processFile", { spy: true });
 
 const MB = 1_000_000;
 const FILE_SIZE = 1_000_000 * MB;

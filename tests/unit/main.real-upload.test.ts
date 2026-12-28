@@ -24,24 +24,10 @@ import { uploadTransferReport, type TransferReport } from "../../src/lib/transfe
 
 vi.mock("../../src/lib/oauth");
 vi.mock("../../src/lib/hash-pool");
-vi.mock("@brain-bbqs/ember-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@brain-bbqs/ember-client")>()),
-  fetchArchiveUser: vi.fn(),
-  listIncomingDandisets: vi.fn(),
-  fetchDraftMetadata: vi.fn(),
-}));
-vi.mock("../../src/lib/remote-listing", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/lib/remote-listing")>()),
-  listRemoteFiles: vi.fn(),
-}));
-vi.mock("../../src/ui/processFile", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/ui/processFile")>()),
-  uploadFile: vi.fn(),
-}));
-vi.mock("../../src/lib/transfer-report", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/lib/transfer-report")>()),
-  uploadTransferReport: vi.fn(),
-}));
+vi.mock("@brain-bbqs/ember-client", { spy: true });
+vi.mock("../../src/lib/remote-listing", { spy: true });
+vi.mock("../../src/ui/processFile", { spy: true });
+vi.mock("../../src/lib/transfer-report", { spy: true });
 vi.mock("../../src/lib/etag", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/lib/etag")>();
   return {
@@ -92,10 +78,6 @@ async function flushFrame(): Promise<void> {
 
 beforeAll(async () => {
   warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(() => Promise.reject(new Error("network disabled in test"))),
-  );
   vi.spyOn(performance, "now").mockImplementation(() => fakeNow);
   // Two queue lanes keep the mid-batch Reset scenario deterministic.
   Object.defineProperty(navigator, "hardwareConcurrency", { value: 2, configurable: true });
@@ -336,9 +318,10 @@ describe("a real (non-mock) upload batch", () => {
     expect(r1.upload).toMatchObject({ MBps: 2.5 }); // 5 MB in 2 seconds
     expect(r2).toMatchObject({ path: "sourcedata/raw/base/r2.bin", status: "pending", checksum: null, upload: null });
     expect(r3).toMatchObject({ path: "sourcedata/raw/base/r3.bin", status: "pending", checksum: null, upload: null });
-    // r1's upload was cut short and r2's scan never finished: neither shows up in the next batch's
-    // totals, and r2 is not uploaded after all.
+    // r1's upload was cut short, r2's scan never finished and r3's ended too late: none of them shows up
+    // in the next batch's totals, and r2 is not uploaded after all.
     expect(el("progress-footer-left").textContent).toBe("");
+    expect(el("progress-hash-files").textContent).toBe("0 of 0");
     expect(el("progress-upload-files").textContent).toBe("0 of 0");
     expect(uploadProgressByName.has("r2.bin")).toBe(false);
   });

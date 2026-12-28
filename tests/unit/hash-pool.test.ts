@@ -2,14 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InterruptedError } from "@brain-bbqs/utils";
 import { createHashPool } from "../../src/lib/hash-pool";
 import type { HashWorkerRequest, HashWorkerResponse } from "../../src/lib/hash-pool";
-import { combineDigests, type FilePart } from "@brain-bbqs/ember-client";
-import { hashPart } from "../../src/lib/etag";
+import type { FilePart } from "@brain-bbqs/ember-client";
+import { computeDandiEtag, hashPart } from "../../src/lib/etag";
 import type { CachedDigests, ChecksumCache } from "../../src/lib/checksum-cache";
 
 /**
  * Stands in for the real hashing Worker: it queues hash-part requests until the test drives them
- * to completion (with real digests via hashPart, so results are checkable against the sequential
- * oracle), acks cancels immediately, and can be told to fail a part instead.
+ * to completion (with real digests via hashPart, so results are checkable against
+ * computeDandiEtag), acks cancels immediately, and can be told to fail a part instead.
  */
 class FakeWorker {
   static instances: FakeWorker[] = [];
@@ -103,13 +103,11 @@ function makeParts(sizes: number[]): FilePart[] {
   });
 }
 
-/** Sequential reference: the etag and per-part digests the pool must reproduce. */
-async function oracle(file: File, parts: FilePart[]): Promise<{ etag: string; digests: Uint8Array }> {
+/** The digest of every part, as the cache keeps them. */
+async function digestsOf(file: File, parts: FilePart[]): Promise<Uint8Array> {
   const digests = new Uint8Array(parts.length * 16);
-  for (const part of parts) {
-    digests.set(await hashPart(file, part, () => {}), (part.number - 1) * 16);
-  }
-  return { etag: combineDigests(digests, parts.length), digests };
+  for (const part of parts) digests.set(await hashPart(file, part), (part.number - 1) * 16);
+  return digests;
 }
 
 /** Sorts the steps of a hash into the shares of the file that were read and that were not. */
@@ -148,7 +146,7 @@ afterEach(() => {
 });
 
 describe("createHashPool", () => {
-  it("hashes a multi-part file across workers and matches the sequential oracle", async () => {
+  it("hashes a multi-part file across workers and matches computeDandiEtag", async () => {
     const file = makeFile(300);
     const parts = makeParts([100, 100, 100]);
     const pool = createHashPool(2);
@@ -157,7 +155,7 @@ describe("createHashPool", () => {
     const promise = pool.hash(file, parts, (f) => fractions.push(f));
     await drain();
 
-    expect(await promise).toBe((await oracle(file, parts)).etag);
+    expect(await promise).toBe(await computeDandiEtag(file, parts));
     expect(FakeWorker.instances).toHaveLength(2);
     expect(fractions[fractions.length - 1]).toBe(1);
     expect(fractions.every((f, i) => i === 0 || f >= fractions[i - 1])).toBe(true);
@@ -175,8 +173,8 @@ describe("createHashPool", () => {
     await drain();
 
     expect(FakeWorker.instances).toHaveLength(1);
-    expect(await a).toBe((await oracle(fileA, partsA)).etag);
-    expect(await b).toBe((await oracle(fileB, partsB)).etag);
+    expect(await a).toBe(await computeDandiEtag(fileA, partsA));
+    expect(await b).toBe(await computeDandiEtag(fileB, partsB));
   });
 
   it("rejects immediately when the signal is already aborted", async () => {
@@ -222,7 +220,7 @@ describe("createHashPool", () => {
   it("hashes only the missing parts on a partial cache hit and writes them back", async () => {
     const file = makeFile(200);
     const parts = makeParts([100, 100]);
-    const { etag, digests } = await oracle(file, parts);
+    const digests = await digestsOf(file, parts);
     const cached: CachedDigests = { digests: digests.slice(), present: [true, false] };
     cached.digests.fill(0, 16); // only part 1 is genuinely cached
     const cache = fakeCache(() => Promise.resolve(cached));
@@ -234,7 +232,7 @@ describe("createHashPool", () => {
     expect(FakeWorker.pendingCount()).toBe(1); // just the miss, not the cached part
     await drain();
 
-    expect(await promise).toBe(etag);
+    expect(await promise).toBe(await computeDandiEtag(file, parts));
     expect(cache.putPart).toHaveBeenCalledTimes(1);
     expect(vi.mocked(cache.putPart).mock.calls[0][2]).toBe(2);
     expect(cache.flush).toHaveBeenCalledWith("key-1");
@@ -242,10 +240,10 @@ describe("createHashPool", () => {
   });
 
   it("re-hashes one verification part on a full cache hit before trusting it", async () => {
-    vi.spyOn(Math, "random").mockReturnValue(0); // deterministically verify part 1
+    vi.spyOn(Math, "random").mockReturnValue(0.99); // verifies the last part, so that a mix-up with the first one shows
     const file = makeFile(200);
     const parts = makeParts([100, 100]);
-    const { etag, digests } = await oracle(file, parts);
+    const digests = await digestsOf(file, parts);
     const cache = fakeCache(() => Promise.resolve({ digests: digests.slice(), present: [true, true] }));
     const pool = createHashPool(2, cache);
     const { share, onProgress } = progressLog();
@@ -255,16 +253,15 @@ describe("createHashPool", () => {
     expect(FakeWorker.pendingCount()).toBe(1); // the probe part only
     await drain();
 
-    expect(await promise).toBe(etag);
+    expect(await promise).toBe(await computeDandiEtag(file, parts));
     expect(cache.discard).not.toHaveBeenCalled();
     expect(share).toEqual({ read: 0.5, notRead: 0.5 });
   });
 
   it("discards a stale record (same identity, different content) and re-hashes everything", async () => {
-    vi.spyOn(Math, "random").mockReturnValue(0);
+    vi.spyOn(Math, "random").mockReturnValue(0.99); // the last part finds out
     const file = makeFile(200);
     const parts = makeParts([100, 100]);
-    const { etag } = await oracle(file, parts);
     // A full hit whose digests don't match the file's actual content anymore.
     const stale: CachedDigests = { digests: new Uint8Array(32).fill(0xab), present: [true, true] };
     const cache = fakeCache(() => Promise.resolve(stale));
@@ -274,9 +271,10 @@ describe("createHashPool", () => {
     const promise = pool.hash(file, parts, onProgress, undefined, "key-1");
     await drain();
 
-    expect(await promise).toBe(etag);
+    expect(await promise).toBe(await computeDandiEtag(file, parts));
     expect(cache.discard).toHaveBeenCalledWith("key-1");
-    expect(cache.putPart).toHaveBeenCalledTimes(2); // fresh digests for both parts
+    const kept = vi.mocked(cache.putPart).mock.calls.map(([, , partNumber]) => partNumber);
+    expect(kept).toEqual([2, 1]); // fresh digests for both parts
     expect(share.read).toBeCloseTo(1); // each part once, whatever the stale record was credited with
     expect(share.notRead).toBeCloseTo(0);
   });
@@ -285,14 +283,13 @@ describe("createHashPool", () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
     const file = makeFile(100);
     const parts = makeParts([100]);
-    const { etag } = await oracle(file, parts);
     const cache = fakeCache(() => Promise.resolve({ digests: new Uint8Array(16).fill(0xab), present: [true] }));
     const pool = createHashPool(1, cache);
 
     const promise = pool.hash(file, parts, () => {}, undefined, "key-1");
     await drain();
 
-    expect(await promise).toBe(etag);
+    expect(await promise).toBe(await computeDandiEtag(file, parts));
     expect(cache.discard).toHaveBeenCalledWith("key-1");
   });
 
@@ -305,7 +302,7 @@ describe("createHashPool", () => {
     const promise = pool.hash(file, parts, () => {}, undefined, "key-1");
     await drain();
 
-    expect(await promise).toBe((await oracle(file, parts)).etag);
+    expect(await promise).toBe(await computeDandiEtag(file, parts));
   });
 
   it("rejects a job aborted while its cache lookup is still in flight, queueing nothing", async () => {
@@ -341,7 +338,7 @@ describe("createHashPool", () => {
     expect(await bSettled).toBeInstanceOf(InterruptedError);
     expect(FakeWorker.pendingCount()).toBe(1); // A's part is still pending
     await drain();
-    expect(await a).toBe((await oracle(fileA, partsA)).etag);
+    expect(await a).toBe(await computeDandiEtag(fileA, partsA));
   });
 
   it("hashes one file after another, and says when the turn of each has come", async () => {
@@ -363,8 +360,8 @@ describe("createHashPool", () => {
     expect(onStartB).toHaveBeenCalledTimes(1);
     await drain();
 
-    expect(await a).toBe((await oracle(fileA, partsA)).etag);
-    expect(await b).toBe((await oracle(fileB, partsB)).etag);
+    expect(await a).toBe(await computeDandiEtag(fileA, partsA));
+    expect(await b).toBe(await computeDandiEtag(fileB, partsB));
     expect(onStartA).toHaveBeenCalledTimes(1);
     expect(onStartB).toHaveBeenCalledTimes(1);
   });
@@ -417,7 +414,7 @@ describe("createHashPool", () => {
     worker.emitRaw({ type: "done", requestId: 999, digest: new Uint8Array(16) });
     await drain();
 
-    expect(await promise).toBe((await oracle(file, parts)).etag);
+    expect(await promise).toBe(await computeDandiEtag(file, parts));
   });
 
   it("ignores an unsolicited 'cancelled' for a live request without settling the job", async () => {

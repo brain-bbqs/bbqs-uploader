@@ -7,8 +7,6 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { bootMain, el, fakeFolderFile, pickFolder } from "./helpers/mainHarness";
 import { STORAGE_KEY } from "../../src/lib/settings";
 
-const fetchMock = vi.fn(() => Promise.reject(new Error("network disabled in tests")));
-
 function selectDataset(id: string): void {
   const select = el<HTMLSelectElement>("dandiset-id");
   select.value = id;
@@ -16,9 +14,8 @@ function selectDataset(id: string): void {
 }
 
 beforeAll(async () => {
-  vi.stubGlobal("fetch", fetchMock);
   // A far-from-expiry token seeded before boot signs the session in without any network round
-  // trip (no refresh is due, and renderIdentity swallows its fetch failure against the stub).
+  // trip (no refresh is due, and the header does without the name that it cannot look up).
   localStorage.setItem(
     STORAGE_KEY,
     JSON.stringify({

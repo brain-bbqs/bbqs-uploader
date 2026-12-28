@@ -8,10 +8,6 @@ import { bootMain, el } from "./helpers/mainHarness";
 import { STORAGE_KEY } from "../../src/lib/settings";
 
 beforeAll(async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(() => Promise.reject(new Error("network disabled in test"))),
-  );
   // Seeded before boot so loadSettings() picks the remembered dataset up.
   localStorage.setItem(STORAGE_KEY, JSON.stringify({ dandisetId: "-000002" }));
   await bootMain("?test&num_datasets=3");

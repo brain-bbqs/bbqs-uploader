@@ -24,6 +24,9 @@ const file = new File([new Uint8Array(10)], "clip.mp4");
 const parts: FilePart[] = [{ number: 1, offset: 0, size: 10 }];
 const etag = `${"0".repeat(32)}-1`;
 
+/** What the archive was asked so far: the path and the options of each request. */
+const archiveRequests = () => apiFetchMock.mock.calls.map(([, path, options]) => [path, options]);
+
 beforeEach(() => {
   vi.resetAllMocks();
 });
@@ -60,12 +63,16 @@ describe("uploadBlob", () => {
     expect(result).toEqual({ blobId: "b1", reused: false });
     // The first one tells that the requests before the bytes are done.
     expect(progress).toEqual([0, 0.999, 0.999, 1]);
-    // The completed parts echo S3's etags back to the completion endpoint.
-    const completeCall = apiFetchMock.mock.calls.find(([, path]) => path === "/uploads/u1/complete/")!;
-    expect(completeCall[2]).toEqual({
-      method: "POST",
-      json: { parts: [{ part_number: 1, size: 10, etag: "server-etag-1" }] },
-    });
+    const digest = { algorithm: "dandi:dandi-etag", value: etag };
+    expect(archiveRequests()).toEqual([
+      ["/uploads/initialize/", { method: "POST", json: { contentSize: 10, digest, dandiset: "000123" } }],
+      // The completed parts echo S3's etags back to the completion endpoint.
+      [
+        "/uploads/u1/complete/",
+        { method: "POST", json: { parts: [{ part_number: 1, size: 10, etag: "server-etag-1" }] } },
+      ],
+      ["/uploads/u1/validate/", { method: "POST" }],
+    ]);
     expect(fetchMock).toHaveBeenCalledWith("https://s3.example/complete", {
       method: "POST",
       body: "<xml/>",
@@ -83,6 +90,10 @@ describe("uploadBlob", () => {
     const result = await uploadBlob(cfg, file, etag, parts, (f) => progress.push(f));
 
     expect(result).toEqual({ blobId: "existing-blob", reused: true });
+    expect(archiveRequests().at(-1)).toEqual([
+      "/blobs/digest/",
+      { method: "POST", json: { algorithm: "dandi:dandi-etag", value: etag } },
+    ]);
     expect(progress).toEqual([1]);
     expect(uploadPartMock).not.toHaveBeenCalled();
   });
@@ -168,9 +179,9 @@ describe("findExistingAsset", () => {
 
     const hit = await findExistingAsset(cfg, "sourcedata/raw/clip.mp4");
     expect(hit).toEqual(asset("sourcedata/raw/clip.mp4"));
-    const [, url] = apiFetchMock.mock.calls[0];
-    expect(url).toContain("/dandisets/000123/versions/draft/assets/");
-    expect(url).toContain(`path=${encodeURIComponent("sourcedata/raw/clip.mp4")}`);
+    expect(archiveRequests().map(([url]) => url)).toEqual([
+      "/dandisets/000123/versions/draft/assets/?path=sourcedata%2Fraw%2Fclip.mp4&metadata=false&page_size=100",
+    ]);
   });
 
   it("follows same-host pagination until the path is found", async () => {
@@ -195,6 +206,15 @@ describe("findExistingAsset", () => {
 
     expect(await findExistingAsset(cfg, "b")).toBeNull();
     expect(apiFetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives up after 20 pages, although the next one has the path", async () => {
+    const next = `${cfg.api}/dandisets/000123/versions/draft/assets/?page=2`;
+    for (let i = 0; i < 20; i++) apiFetchMock.mockResolvedValueOnce({ results: [asset("a")], next });
+    apiFetchMock.mockResolvedValueOnce({ results: [asset("b")], next: null });
+
+    expect(await findExistingAsset(cfg, "b")).toBeNull();
+    expect(apiFetchMock).toHaveBeenCalledTimes(20);
   });
 
   it("returns null when no page contains the path", async () => {

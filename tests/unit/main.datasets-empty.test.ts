@@ -3,14 +3,10 @@
 // empty-list branch shows the "not been added" placeholder and every dataset-dependent control
 // stays hidden.
 import "fake-indexeddb/auto";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { bootMain, el } from "./helpers/mainHarness";
 
 beforeAll(async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(() => Promise.reject(new Error("network disabled in test"))),
-  );
   await bootMain("?test&num_datasets=0");
 });
 
