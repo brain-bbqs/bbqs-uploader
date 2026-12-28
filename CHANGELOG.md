@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.41
+
+#### 🐛 Bug Fix
+
+- Made the browser ask before you close the tab while your files are still being scanned. So far it only asked while a file was being sent, so an upload could end unnoticed ([#144](https://github.com/brain-bbqs/bbqs-uploader/pull/144))
+
 ## 1.3.40
 
 #### 🚀 Enhancement

@@ -2,8 +2,8 @@
 // Boots src/main.ts with "?test&mock_upload=9" and cancels the simulated pipeline, one batch of its
 // files after another: the first mid-upload (mockUploadFile's abort catch), the second mid-scan
 // (registerHashJob's check for an interruption), one with a file still waiting for its turn, and the later
-// of two batches that overlap, plus the beforeunload guard that only arms while uploads are in
-// flight. Separate file from main.mock-upload.test.ts because module state persists per boot.
+// of two batches that overlap, plus the beforeunload guard that is only armed while a batch runs.
+// Separate file from main.mock-upload.test.ts because module state persists per boot.
 // Same clock scheme as that file: boot on real timers, phases driven on fake timers (rAF +
 // performance.now) so every transition lands deterministically.
 import "fake-indexeddb/auto";
@@ -54,14 +54,14 @@ afterAll(() => {
 });
 
 describe("cancelling a mock batch", () => {
-  it("arms the leave warning only once uploads are in flight, not during the scan", async () => {
+  it("arms the leave warning for as long as a batch runs, so during the scan as well", async () => {
+    expect(dispatchBeforeUnload()).toBe(false);
     useFakeClock();
     selectOnly(...FIRST_BATCH);
     el("upload-all-btn").click();
     await flushMicrotasks();
     expect(rows(FIRST_BATCH).map((r) => badgeOf(r).textContent)).toEqual(["Scanning", "Scanning"]);
-    // Scanning registers no upload AbortControllers, so leaving is still allowed.
-    expect(dispatchBeforeUnload()).toBe(false);
+    expect(dispatchBeforeUnload()).toBe(true);
 
     // Past both scans (~1264ms) into the upload phase.
     await vi.advanceTimersByTimeAsync(1400);

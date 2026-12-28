@@ -1671,8 +1671,9 @@ els.clearChecksumCacheBtn.addEventListener("click", () => {
     els.clearChecksumCacheBtn.textContent = original;
   }, 1500);
 });
+// From the click on "Upload" on, since the scan alone can take hours.
 window.addEventListener("beforeunload", (e) => {
-  if (activeUploads.size > 0) {
+  if (uploadBatchActive()) {
     e.preventDefault();
     e.returnValue = "";
   }
