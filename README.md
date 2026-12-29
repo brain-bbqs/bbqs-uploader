@@ -9,6 +9,9 @@
   <p align="center">
     <a href="https://github.com/brain-bbqs/bbqs-uploader/actions/workflows/argos.yml"><img src="https://github.com/brain-bbqs/bbqs-uploader/actions/workflows/argos.yml/badge.svg" alt="Argos"></a>
   </p>
+  <p align="center">
+    <a href="https://argos-ci.com?utm_source=cody-c-baker-ph-d&amp;utm_campaign=oss"><img src="https://argos-ci.com/badge-large.svg" alt="Covered by Argos Visual Testing"></a>
+  </p>
 </p>
 
 A web app for BBQS teams to easily upload files to an existing Dandiset on the EMBER Archive through a simple drag-and-drop interface.

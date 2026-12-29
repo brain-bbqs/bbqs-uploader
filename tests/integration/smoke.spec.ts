@@ -67,3 +67,11 @@ test.describe("BBQS uploader shell", () => {
     await expect(row.locator('[data-role="badge"]')).toBeHidden();
   });
 });
+
+test("links to Argos from the footer without nofollow, as its open source sponsorship asks", async ({ page }) => {
+  await page.goto("/");
+  const argosLink = page.locator('.footer-brands a[href^="https://argos-ci.com?utm_source="]');
+  await expect(argosLink).toBeVisible();
+  await expect(argosLink).toHaveAttribute("rel", "noopener");
+  await expect(argosLink.getByAltText("Covered by Argos visual testing")).toBeVisible();
+});

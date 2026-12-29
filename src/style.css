@@ -1,5 +1,27 @@
 @import "@brain-bbqs/ui/styles/index.css";
 
+/* Argos's banner, left of the brand marks. Unlike them it keeps its full color: it is the banner as
+   Argos supplies it, not a watermark. */
+.footer-argos-badge {
+  display: block;
+  height: 2rem;
+  width: auto;
+}
+/* Below this width the banner beside the marks would reach out of the page's side margin and over its
+   content, so it goes to the very bottom, under them. */
+@media (max-width: 1560px) {
+  .footer-brands {
+    display: grid;
+    grid-template-columns: auto;
+    row-gap: 0.4rem;
+  }
+  .footer-argos-link {
+    order: 1;
+    grid-column: 1 / -1;
+    justify-self: center;
+  }
+}
+
 /* The one-line link under the page's subtitle that opens the tips. */
 .speed-tips-prompt {
   margin: 0.4rem 0 0;
