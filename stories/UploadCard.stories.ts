@@ -30,9 +30,7 @@ function buildUploadCard(): HTMLElement {
 
   let listingBytes = 0;
   for (const { size } of listing.values()) listingBytes += size;
-  filesCard.appendChild(
-    buildRemoteBanner({ kind: "checked", files: listing.size, bytes: listingBytes, hasNewer: true }),
-  );
+  filesCard.appendChild(buildRemoteBanner({ kind: "checked", files: listing.size, bytes: listingBytes }));
 
   const uploadBar = pageElement("upload-bar");
   uploadBar.hidden = false;

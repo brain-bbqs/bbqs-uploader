@@ -70,7 +70,6 @@ describe("staged-folder diff against an injected remote listing", () => {
     expect(el("remote-banner").hidden).toBe(false);
     expect(el("remote-banner").classList.contains("checked")).toBe(true);
     expect(el("remote-banner-body").textContent).toContain("re-select to replace");
-    expect(el("remote-banner-body").textContent).toContain("Files with a newer date stay selected");
     expect(el("remote-recheck-btn").hidden).toBe(false);
 
     // First sorted path reports a different remote size -> Changed, still selected.

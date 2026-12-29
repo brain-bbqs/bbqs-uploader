@@ -1090,8 +1090,7 @@ function applyRemoteListing(listing: Map<string, RemoteFile>): void {
   collapsedByListing ??= collapseUploadedDirs(dirEls, selection.dirAggregates());
   let bytes = 0;
   for (const { size } of listing.values()) bytes += size;
-  const hasNewer = selection.files().some((f) => f.remote === "newer");
-  showRemoteBanner({ kind: "checked", files: listing.size, bytes, hasNewer });
+  showRemoteBanner({ kind: "checked", files: listing.size, bytes });
 }
 
 // Undoes what a listing did to the staged tree: re-selects the files that only the listing had

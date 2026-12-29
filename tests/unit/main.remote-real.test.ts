@@ -163,7 +163,6 @@ describe("real archive listings", () => {
     await vi.waitFor(() => {
       expect(el("remote-banner-title").textContent).toBe("Already on EMBER: 1 file (5 B)");
     });
-    expect(el("remote-banner-body").textContent).not.toContain("newer date");
     const uploaded = document.querySelector<HTMLLIElement>('[title="sourcedata/raw/staged/x.bin"]')!;
     expect(uploaded.querySelector<HTMLSpanElement>('[data-role="badge"]')!.textContent).toBe("Uploaded");
     expect(el("selection-summary").textContent).toContain("1 of 2 files");

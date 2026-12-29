@@ -9,7 +9,6 @@ const STATES: RemoteBannerState[] = [
   { kind: "checking" },
   { kind: "failed" },
   { kind: "checked", files: 2, bytes: 2 },
-  { kind: "checked", files: 2, bytes: 2, hasNewer: true },
   { kind: "checked", files: 0, bytes: 0 },
   { kind: "browse", files: 2, bytes: 2 },
   { kind: "browse", files: 0, bytes: 0 },

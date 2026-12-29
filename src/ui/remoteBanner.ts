@@ -5,10 +5,10 @@ import type { UploaderElements } from "./elements";
 
 /** What the banner above the file list says about the dataset's files on EMBER: while they are listed
  *  ("checking"), next to a staged folder ("checked"), without one ("browse"), or that they could not be
- *  listed ("failed"). `hasNewer` is whether any file of the folder has a newer date. */
+ *  listed ("failed"). */
 export type RemoteBannerState =
   | { kind: "checking" }
-  | { kind: "checked"; files: number; bytes: number; hasNewer?: boolean }
+  | { kind: "checked"; files: number; bytes: number }
   | { kind: "browse"; files: number; bytes: number }
   | { kind: "failed" };
 
@@ -61,10 +61,5 @@ export function renderRemoteBanner(els: RemoteBannerElements, state: RemoteBanne
     showEmberLogo(els.remoteBannerIcon);
     els.remoteBannerTitle.textContent = `Already on EMBER: ${state.files} ${plural(state.files, "file")} (${humanSize(state.bytes)})`;
     els.remoteBannerBody.textContent = "Existing files are deselected below; re-select to replace the previous upload.";
-    if (state.hasNewer) {
-      els.remoteBannerBody.textContent +=
-        " Files with a newer date stay selected, as they may differ. They are read in full, but only uploaded if" +
-        " they differ. You can deselect files that were only copied or opened, not edited.";
-    }
   }
 }
