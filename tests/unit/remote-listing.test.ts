@@ -14,11 +14,11 @@ afterEach(() => {
 });
 
 describe("listRemoteFiles", () => {
-  it("requests a prefix-filtered listing and maps paths to sizes", async () => {
+  it("requests a prefix-filtered listing and maps paths to sizes and dates", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       jsonResponse({
         results: [
-          { path: "sourcedata/raw/a/one.mp4", size: 10 },
+          { path: "sourcedata/raw/a/one.mp4", size: 10, created: "2025-03-02T10:00:00.123456Z" },
           { path: "sourcedata/raw/two.txt", size: 5 },
         ],
         next: null,
@@ -32,8 +32,8 @@ describe("listRemoteFiles", () => {
     const url = fetchMock.mock.calls[0][0] as string;
     expect(url).toContain("/dandisets/000123/versions/draft/assets/?path=sourcedata%2Fraw%2F&");
     expect(url).toContain("metadata=false");
-    expect(listing.get("sourcedata/raw/a/one.mp4")).toBe(10);
-    expect(listing.get("sourcedata/raw/two.txt")).toBe(5);
+    expect(listing.get("sourcedata/raw/a/one.mp4")).toEqual({ size: 10, created: "2025-03-02T10:00:00.123456Z" });
+    expect(listing.get("sourcedata/raw/two.txt")).toEqual({ size: 5 });
     expect(listing.size).toBe(2);
   });
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.44
+
+#### 🐛 Bug Fix
+
+- Fixed edited files being left out if their size had stayed the same. "Compare with EMBER" now looks at the date as well and marks files that are newer than their upload as "Newer date". They stay selected, but are only uploaded if their content differs. Copying a file can also give it a new date, so deselect outdated copies: they would replace the newer version on EMBER ([#147](https://github.com/brain-bbqs/bbqs-uploader/pull/147))
+- In Chrome and Edge, files that are edited just before the end of their upload now end as "Error" and are no longer added with their old content ([#147](https://github.com/brain-bbqs/bbqs-uploader/pull/147))
+- Made "matched existing content" appear only if a file is the same as the one it replaced ([#147](https://github.com/brain-bbqs/bbqs-uploader/pull/147))
+
 ## 1.3.43
 
 #### 🐛 Bug Fix

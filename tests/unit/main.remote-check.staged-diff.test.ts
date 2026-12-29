@@ -1,16 +1,17 @@
 // @vitest-environment jsdom
-// Boots the real src/main.ts with "?test&remote_listing=3" (signed out) and stages a folder: the
-// injected listing marks the first 3 staged paths (sorted) as already on EMBER, the first of them
-// size-mismatched. Covers the staged-diff banner, Uploaded/Changed/New row badging, auto-collapse
-// of fully-uploaded folders, Re-check, and the "Compare with EMBER" toggle round trip.
+// Boots the real src/main.ts with "?test&remote_listing=4" (signed out) and stages a folder: the
+// injected listing marks the first 4 staged paths (sorted) as already on EMBER, the first of them
+// size-mismatched and the second uploaded long ago. Covers the staged-diff banner, the row badging,
+// auto-collapse of fully-uploaded folders, Re-check, and the "Compare with EMBER" toggle round trip.
 import "fake-indexeddb/auto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { bootMain, el, fakeFolderFile, pickFolder } from "./helpers/mainHarness";
 
 // Full archive paths of the staged files, in the sorted order the injection sees: a0.bin sorts
-// first (digits before letters), so it gets the size-mismatch; both aaa/ files land inside the
-// first 3 so that whole folder reads as fully uploaded; zzz/z.bin stays outside the listing.
+// first (digits before letters), so it gets the size-mismatch, and a1.bin the old upload; both aaa/ files
+// land inside the first 4 so that whole folder reads as fully uploaded; zzz/z.bin stays outside the listing.
 const CHANGED = "sourcedata/raw/base/a0.bin";
+const NEWER = "sourcedata/raw/base/a1.bin";
 const UPLOADED_X = "sourcedata/raw/base/aaa/x.bin";
 const UPLOADED_Y = "sourcedata/raw/base/aaa/y.bin";
 const FRESH = "sourcedata/raw/base/zzz/z.bin";
@@ -45,21 +46,22 @@ function dirChildren(li: HTMLLIElement): HTMLUListElement {
 }
 
 beforeAll(async () => {
-  await bootMain("?test&remote_listing=3");
+  await bootMain("?test&remote_listing=4");
   // remote_listing with nothing staged auto-opens the read-only browse; let it settle so staging
   // replaces a finished render instead of racing it.
   await vi.waitFor(() => {
-    expect(el("remote-banner-title").textContent).toContain("On EMBER: 3 files");
+    expect(el("remote-banner-title").textContent).toContain("On EMBER: 4 files");
   });
   pickFolder([
     fakeFolderFile("a0.bin", "base/a0.bin", 10),
+    fakeFolderFile("a1.bin", "base/a1.bin", 4),
     fakeFolderFile("x.bin", "base/aaa/x.bin", 5),
     fakeFolderFile("y.bin", "base/aaa/y.bin", 7),
     fakeFolderFile("z.bin", "base/zzz/z.bin", 3),
   ]);
-  // Listed bytes are the remote sizes: 10+1 (mismatch) + 5 + 7 = 23 B.
+  // Listed bytes are the remote sizes: 10+1 (mismatch) + 4 + 5 + 7 = 27 B.
   await vi.waitFor(() => {
-    expect(el("remote-banner-title").textContent).toBe("Already on EMBER: 3 files (23 B)");
+    expect(el("remote-banner-title").textContent).toBe("Already on EMBER: 4 files (27 B)");
   });
 });
 
@@ -78,6 +80,13 @@ describe("staged-folder diff against an injected remote listing", () => {
     expect(status(changed).textContent).toBe("will replace");
     expect(status(changed).classList.contains("warn")).toBe(true);
 
+    // The same size, but edited since its upload -> Newer date, still selected.
+    const newer = row(NEWER);
+    expect(badge(newer).textContent).toBe("Newer date");
+    expect(badge(newer).className).toBe("badge warn");
+    expect(check(newer).checked).toBe(true);
+    expect(status(newer).textContent).toBe("will replace if different");
+
     // Same-size matches -> Uploaded, deselected, dimmed.
     for (const path of [UPLOADED_X, UPLOADED_Y]) {
       const uploaded = row(path);
@@ -94,9 +103,9 @@ describe("staged-folder diff against an injected remote listing", () => {
     expect(badge(fresh).className).toBe("badge upload");
     expect(status(fresh).textContent).toBe("");
 
-    expect(el("selection-summary").textContent).toContain("2 of 4 files");
+    expect(el("selection-summary").textContent).toContain("3 of 5 files");
     expect(el("upload-bar").hidden).toBe(false);
-    expect(el("upload-all-btn").textContent).toBe("Upload 2 files (13 B)");
+    expect(el("upload-all-btn").textContent).toBe("Upload 3 files (17 B)");
   });
 
   it("auto-collapses only the folder the archive already holds in full", () => {
@@ -117,25 +126,30 @@ describe("staged-folder diff against an injected remote listing", () => {
     expect(status(uploaded).textContent).toBe("will replace");
     expect(status(uploaded).classList.contains("warn")).toBe(true);
     expect(uploaded.classList.contains("deselected")).toBe(false);
-    expect(el("selection-summary").textContent).toContain("3 of 4 files");
-    expect(el("upload-all-btn").textContent).toBe("Upload 3 files (18 B)");
+    expect(el("selection-summary").textContent).toContain("4 of 5 files");
+    expect(el("upload-all-btn").textContent).toBe("Upload 4 files (22 B)");
 
     check(uploaded).checked = false;
     check(uploaded).dispatchEvent(new Event("change"));
     expect(status(uploaded).textContent).toBe("already on EMBER");
 
-    // Deselecting the size-mismatched row leaves it flagged, without the replace warning.
-    const changed = row(CHANGED);
-    check(changed).checked = false;
-    check(changed).dispatchEvent(new Event("change"));
-    expect(badge(changed).textContent).toBe("Changed");
-    expect(status(changed).textContent).toBe("differs on EMBER");
-    expect(status(changed).classList.contains("warn")).toBe(false);
+    // Deselecting a row that differs, or may do so, leaves it flagged, without the replace warning.
+    for (const [path, flag, selected, deselected] of [
+      [CHANGED, "Changed", "will replace", "differs on EMBER"],
+      [NEWER, "Newer date", "will replace if different", "may differ on EMBER"],
+    ]) {
+      const li = row(path);
+      check(li).checked = false;
+      check(li).dispatchEvent(new Event("change"));
+      expect(badge(li).textContent).toBe(flag);
+      expect(status(li).textContent).toBe(deselected);
+      expect(status(li).classList.contains("warn")).toBe(false);
 
-    // Restore the freshly-applied diff state for the scenarios below.
-    check(changed).checked = true;
-    check(changed).dispatchEvent(new Event("change"));
-    expect(status(changed).textContent).toBe("will replace");
+      // Restore the freshly-applied diff state for the scenarios below.
+      check(li).checked = true;
+      check(li).dispatchEvent(new Event("change"));
+      expect(status(li).textContent).toBe(selected);
+    }
   });
 
   it("Re-check re-applies the diff without undoing the user's expanding", () => {
@@ -150,7 +164,7 @@ describe("staged-folder diff against an injected remote listing", () => {
 
     expect(check(uploaded).checked).toBe(false);
     expect(status(uploaded).textContent).toBe("already on EMBER");
-    expect(el("remote-banner-title").textContent).toBe("Already on EMBER: 3 files (23 B)");
+    expect(el("remote-banner-title").textContent).toBe("Already on EMBER: 4 files (27 B)");
     // Only the first applied listing may collapse folders.
     expect(dirChildren(aaa).hidden).toBe(false);
   });
@@ -166,14 +180,14 @@ describe("staged-folder diff against an injected remote listing", () => {
     toggle.dispatchEvent(new Event("change"));
 
     expect(el("remote-banner").hidden).toBe(true);
-    for (const path of [CHANGED, UPLOADED_X, UPLOADED_Y, FRESH]) {
+    for (const path of [CHANGED, NEWER, UPLOADED_X, UPLOADED_Y, FRESH]) {
       expect(check(row(path)).checked).toBe(true);
       expect(badge(row(path)).hidden).toBe(true);
       expect(status(row(path)).textContent).toBe("");
     }
     expect(dirChildren(aaa).hidden).toBe(false);
-    expect(el("selection-summary").textContent).toContain("4 of 4 files");
-    expect(el("upload-all-btn").textContent).toBe("Upload 4 files (25 B)");
+    expect(el("selection-summary").textContent).toContain("5 of 5 files");
+    expect(el("upload-all-btn").textContent).toBe("Upload 5 files (29 B)");
   });
 
   it("turning the toggle back on re-applies the diff", () => {
@@ -182,10 +196,10 @@ describe("staged-folder diff against an injected remote listing", () => {
     toggle.dispatchEvent(new Event("change"));
 
     expect(el("remote-banner").hidden).toBe(false);
-    expect(el("remote-banner-title").textContent).toBe("Already on EMBER: 3 files (23 B)");
+    expect(el("remote-banner-title").textContent).toBe("Already on EMBER: 4 files (27 B)");
     expect(check(row(UPLOADED_X)).checked).toBe(false);
     expect(badge(row(UPLOADED_X)).textContent).toBe("Uploaded");
     expect(badge(row(FRESH)).textContent).toBe("New");
-    expect(el("selection-summary").textContent).toContain("2 of 4 files");
+    expect(el("selection-summary").textContent).toContain("3 of 5 files");
   });
 });

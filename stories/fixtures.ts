@@ -3,6 +3,7 @@
 // in visual snapshots).
 import type { DroppedFile } from "../src/lib/file-tree";
 import { createMockFile } from "../src/lib/mock-upload";
+import type { RemoteFile } from "../src/lib/remote-listing";
 
 const KB = 1024;
 const MB = 1024 * KB;
@@ -42,14 +43,14 @@ export function localFolderFixture(): DroppedFile[] {
  * What the archive already holds under sourcedata/raw/, keyed by full archive path (the shape
  * src/lib/remote-listing.ts returns): the first sub-01 session plus the top-level metadata file,
  * with one file (camera-side.mp4) whose size no longer matches the local copy so the "Changed"
- * state has something to show.
+ * state has something to show, and one (events.csv) uploaded long ago for "Newer date".
  */
-export function remoteListingFixture(): Map<string, number> {
+export function remoteListingFixture(): Map<string, RemoteFile> {
   return new Map([
-    ["sourcedata/raw/dataset_description.json", 2 * KB],
-    ["sourcedata/raw/sub-01/ses-20250110/videos/camera-top.mp4", 48 * GB],
-    ["sourcedata/raw/sub-01/ses-20250110/videos/camera-side.mp4", 44 * GB],
-    ["sourcedata/raw/sub-01/ses-20250110/audio/mic-array.wav", 3 * GB + 200 * MB],
-    ["sourcedata/raw/sub-01/ses-20250110/events.csv", 240 * KB],
+    ["sourcedata/raw/dataset_description.json", { size: 2 * KB }],
+    ["sourcedata/raw/sub-01/ses-20250110/videos/camera-top.mp4", { size: 48 * GB }],
+    ["sourcedata/raw/sub-01/ses-20250110/videos/camera-side.mp4", { size: 44 * GB }],
+    ["sourcedata/raw/sub-01/ses-20250110/audio/mic-array.wav", { size: 3 * GB + 200 * MB }],
+    ["sourcedata/raw/sub-01/ses-20250110/events.csv", { size: 240 * KB, created: "1970-01-01" }],
   ]);
 }

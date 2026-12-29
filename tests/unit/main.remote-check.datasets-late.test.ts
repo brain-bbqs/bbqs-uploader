@@ -41,7 +41,7 @@ beforeAll(async () => {
         resolveDatasets = resolve;
       }),
   );
-  vi.mocked(listRemoteFiles).mockResolvedValue(new Map([["sourcedata/raw/base/same.bin", 4]]));
+  vi.mocked(listRemoteFiles).mockResolvedValue(new Map([["sourcedata/raw/base/same.bin", { size: 4 }]]));
   await bootMain();
   await vi.waitFor(() => {
     expect(listIncomingDandisets).toHaveBeenCalledTimes(1);

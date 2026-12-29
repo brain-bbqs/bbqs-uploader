@@ -50,7 +50,7 @@ beforeEach(() => {
   // Invokes the (deliberately ignored) progress callback the way the real pipeline does.
   uploadBlobMock.mockImplementation((_cfg, _file, _etag, _parts, onProgress) => {
     onProgress(1);
-    return Promise.resolve({ blobId: "blob-1", reused: false });
+    return Promise.resolve("blob-1");
   });
   findExistingAssetMock.mockResolvedValue(null);
   createOrReplaceAssetMock.mockResolvedValue({ asset_id: "a1", path: "p" });

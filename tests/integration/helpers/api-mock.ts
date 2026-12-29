@@ -64,7 +64,7 @@ export async function mockUploadApi(page: Page, { partSize = 32 }: MockUploadApi
  */
 export async function mockExistingAsset(page: Page, path: string): Promise<unknown[]> {
   const replacements: unknown[] = [];
-  const asset = { asset_id: "existing-1", path };
+  const asset = { asset_id: "existing-1", path, blob: "blob-1" };
   await page.route(`${API}/dandisets/000123/versions/draft/assets/?path=*`, (route: Route) => {
     // As the archive does, this finds every path that starts with the one asked for.
     const asked = new URL(route.request().url()).searchParams.get("path")!;

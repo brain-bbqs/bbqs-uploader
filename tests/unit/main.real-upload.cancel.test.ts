@@ -92,7 +92,7 @@ beforeAll(async () => {
     (_cfg, file, _etag, _parts, progress, signal) =>
       new Promise((resolve, reject) => {
         const stop = () => reject(new InterruptedError());
-        sent.set(file.name, { progress, stop, finish: () => resolve({ blobId: "blob", reused: false }) });
+        sent.set(file.name, { progress, stop, finish: () => resolve("blob") });
         // A lingering one is in the middle of a request that has to be answered first.
         if (!file.name.startsWith("lingering")) signal!.addEventListener("abort", stop);
       }),

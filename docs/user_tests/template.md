@@ -35,7 +35,7 @@ A basic manual pass through the app before a release or after a significant chan
   ```
 
 - [ ] Re-uploading a file that already exists on the archive completes without visible errors in the UI
-- [ ] Re-uploading a changed file (same path, different content) is reflected correctly (row shows "Changed"/"Replaced")
+- [ ] Re-uploading a changed file (same path, different content) is reflected correctly (row shows "Changed", or "Newer date" if the size stayed the same, then "Replaced")
 
 If needed, generate a different 1 MB file to cancel on:
 

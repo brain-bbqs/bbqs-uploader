@@ -36,7 +36,7 @@ import {
   renderUploadButton,
 } from "./ui/selectionView";
 import { createSelectionModel, type SelectionFile } from "./lib/selection";
-import { isHiddenBrowseDir, listRemoteFiles, REMOTE_DIR, REMOTE_PREFIX } from "./lib/remote-listing";
+import { isHiddenBrowseDir, listRemoteFiles, REMOTE_DIR, REMOTE_PREFIX, type RemoteFile } from "./lib/remote-listing";
 import { UPLOAD_OUTCOMES, type UploadOutcome } from "./lib/upload-outcome";
 import {
   phaseStats,
@@ -1065,7 +1065,7 @@ function addIgnorePatternFromInput(): void {
 // ---- "Already on EMBER" check -------------------------------------------------------------
 // Fetched once files are staged (and re-fetched on dataset switch or "Re-check"): what already
 // exists under sourcedata/raw/ in the selected dataset's draft, folded into the tree as
-// Uploaded/Changed/New badges, with already-uploaded files deselected.
+// Uploaded/Changed/Newer date/New badges, with already-uploaded files deselected.
 
 let remoteCheckSeq = 0;
 
@@ -1080,7 +1080,7 @@ function showRemoteBanner(state: RemoteBannerState | null): void {
 // collapses any (a later Re-check must not undo the user's own expanding).
 let collapsedByListing: DirRowEls[] | null = null;
 
-function applyRemoteListing(listing: Map<string, number>): void {
+function applyRemoteListing(listing: Map<string, RemoteFile>): void {
   selection.applyRemote(listing);
   refreshAllRows();
   refreshSelectionUI();
@@ -1089,7 +1089,7 @@ function applyRemoteListing(listing: Map<string, number>): void {
   // everything on demand.
   collapsedByListing ??= collapseUploadedDirs(dirEls, selection.dirAggregates());
   let bytes = 0;
-  for (const size of listing.values()) bytes += size;
+  for (const { size } of listing.values()) bytes += size;
   showRemoteBanner({ kind: "checked", files: listing.size, bytes });
 }
 
@@ -1106,7 +1106,7 @@ function forgetRemoteDiff(): void {
  *  by then. The banner says how it goes. */
 async function withRemoteListing(
   seq: number,
-  onListing: (listing: Map<string, number>) => void | Promise<void>,
+  onListing: (listing: Map<string, RemoteFile>) => void | Promise<void>,
 ): Promise<void> {
   showRemoteBanner({ kind: "checking" });
   try {
@@ -1136,7 +1136,12 @@ async function refreshRemoteListing(): Promise<void> {
       .map((f) => ({ path: f.path, size: f.file.size }))
       .sort((a, b) => a.path.localeCompare(b.path))
       .slice(0, testCount);
-    applyRemoteListing(new Map(paths.map((p, i) => [p.path, i === 0 ? p.size + 1 : p.size])));
+    // The first one has another size there, and the second one was uploaded long ago.
+    const madeUp = (size: number, i: number): RemoteFile => ({
+      size: i === 0 ? size + 1 : size,
+      created: i === 1 ? "1970-01-01" : undefined,
+    });
+    applyRemoteListing(new Map(paths.map((p, i) => [p.path, madeUp(p.size, i)])));
     return;
   }
   const cfg = currentConfig();
@@ -1165,7 +1170,7 @@ function clearFileList(): void {
   showRemoteBanner(null);
 }
 
-async function renderRemoteBrowse(listing: Map<string, number>): Promise<void> {
+async function renderRemoteBrowse(listing: Map<string, RemoteFile>): Promise<void> {
   const seq = remoteCheckSeq;
   clearFileList();
   showRemoteBanner({ kind: "checking" });
@@ -1175,7 +1180,7 @@ async function renderRemoteBrowse(listing: Map<string, number>): Promise<void> {
   // The .transfer/ and clip-extractor/ folders hold machinery (this app's machine-written
   // transfer reports, see transfer-report.ts, and the clip-extractor tool's outputs) rather
   // than dataset content, so the browse hides them.
-  const entries: { file: File; relativeDir: string }[] = Array.from(listing, ([fullPath, size]) => {
+  const entries: { file: File; relativeDir: string }[] = Array.from(listing, ([fullPath, { size }]) => {
     const rel = fullPath.startsWith(REMOTE_PREFIX) ? fullPath.slice(REMOTE_PREFIX.length) : fullPath;
     const segments = rel.split("/").filter(Boolean);
     const name = segments.pop() ?? rel;
@@ -1200,7 +1205,7 @@ async function loadRemoteBrowse(): Promise<void> {
     const listing = new Map(
       generateMockDroppedFiles(testCount).map((e) => [
         [REMOTE_DIR, e.relativeDir, e.file.name].filter(Boolean).join("/"),
-        e.file.size,
+        { size: e.file.size },
       ]),
     );
     await renderRemoteBrowse(listing);

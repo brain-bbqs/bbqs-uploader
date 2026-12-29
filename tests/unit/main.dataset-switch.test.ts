@@ -14,7 +14,7 @@ import {
 } from "@brain-bbqs/ember-client";
 import { createHashPool } from "../../src/lib/hash-pool";
 import { ensureFreshToken, handleRedirectCallback } from "../../src/lib/oauth";
-import { listRemoteFiles } from "../../src/lib/remote-listing";
+import { listRemoteFiles, type RemoteFile } from "../../src/lib/remote-listing";
 import { STORAGE_KEY } from "../../src/lib/settings";
 import { uploadTransferReport } from "../../src/lib/transfer-report";
 import { uploadFile } from "../../src/ui/processFile";
@@ -34,13 +34,13 @@ const TOKENS: OAuthTokenSet = {
 const FILES = ["sub-01/a.bin", "sub-01/b.bin", "sub-02/c.bin", "notes.txt"];
 /** Chosen along with them by some tests, and of no use to any dataset. */
 const EMPTY = "empty.txt";
-const listingOf = (...names: string[]) => new Map(names.map((name) => [`sourcedata/raw/study/${name}`, 1]));
+const listingOf = (...names: string[]) => new Map(names.map((name) => [`sourcedata/raw/study/${name}`, { size: 1 }]));
 /** What the first dataset holds: one of the two subfolders. */
 const FIRST = listingOf("sub-01/a.bin", "sub-01/b.bin");
 const NOTHING = listingOf();
 
 /** Answers the listing that is open, or lets it fail. */
-let answer: (listing: Map<string, number> | Error) => Promise<void>;
+let answer: (listing: Map<string, RemoteFile> | Error) => Promise<void>;
 /** What the uploads sent, as "<dataset> <file>". */
 let sent: string[] = [];
 let failing: string[] = [];
@@ -217,14 +217,14 @@ describe("switching the dataset after an upload", () => {
   const TWO_LEFT_OUT =
     "2 files of an upload to another dataset are left out here. Choose the folder again to send them.";
 
-  async function switchAndCompare(id: string, listing: Map<string, number> | Error): Promise<void> {
+  async function switchAndCompare(id: string, listing: Map<string, RemoteFile> | Error): Promise<void> {
     switchTo(id);
     await vi.advanceTimersByTimeAsync(1000);
     await answer(listing);
     await vi.advanceTimersByTimeAsync(1000);
   }
 
-  async function chooseAgain(listing: Map<string, number>): Promise<void> {
+  async function chooseAgain(listing: Map<string, RemoteFile>): Promise<void> {
     el("failed-files-btn").click();
     stage();
     await flushMicrotasks();

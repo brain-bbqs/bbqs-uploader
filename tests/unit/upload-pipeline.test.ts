@@ -60,7 +60,7 @@ describe("uploadBlob", () => {
 
     const result = await uploadBlob(cfg, file, etag, parts, (f) => progress.push(f));
 
-    expect(result).toEqual({ blobId: "b1", reused: false });
+    expect(result).toBe("b1");
     // The first one tells that the requests before the bytes are done.
     expect(progress).toEqual([0, 0.999, 0.999, 1]);
     const digest = { algorithm: "dandi:dandi-etag", value: etag };
@@ -89,7 +89,7 @@ describe("uploadBlob", () => {
 
     const result = await uploadBlob(cfg, file, etag, parts, (f) => progress.push(f));
 
-    expect(result).toEqual({ blobId: "existing-blob", reused: true });
+    expect(result).toBe("existing-blob");
     expect(archiveRequests().at(-1)).toEqual([
       "/blobs/digest/",
       { method: "POST", json: { algorithm: "dandi:dandi-etag", value: etag } },
@@ -229,6 +229,13 @@ describe("findExistingAsset", () => {
 });
 
 describe("createOrReplaceAsset", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-29T10:00:00Z") });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("PUTs to the existing asset when replacing", async () => {
     apiFetchMock.mockResolvedValue({ asset_id: "a1", path: "p" });
 
@@ -236,7 +243,10 @@ describe("createOrReplaceAsset", () => {
 
     expect(apiFetchMock).toHaveBeenCalledWith(cfg, "/dandisets/000123/versions/draft/assets/a1/", {
       method: "PUT",
-      json: { blob_id: "blob-1", metadata: { path: "p", encodingFormat: "video/mp4" } },
+      json: {
+        blob_id: "blob-1",
+        metadata: { path: "p", dateModified: "2026-12-29T10:00:00.000Z", encodingFormat: "video/mp4" },
+      },
     });
   });
 
@@ -247,7 +257,7 @@ describe("createOrReplaceAsset", () => {
 
     expect(apiFetchMock).toHaveBeenCalledWith(cfg, "/dandisets/000123/versions/draft/assets/", {
       method: "POST",
-      json: { blob_id: "blob-1", metadata: { path: "p" } },
+      json: { blob_id: "blob-1", metadata: { path: "p", dateModified: "2026-12-29T10:00:00.000Z" } },
     });
   });
 });

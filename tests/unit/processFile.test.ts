@@ -55,7 +55,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   document.body.textContent = "";
   findExistingAssetMock.mockResolvedValue(null);
-  uploadBlobMock.mockResolvedValue({ blobId: "b1", reused: false });
+  uploadBlobMock.mockResolvedValue("b1");
   createOrReplaceAssetMock.mockResolvedValue({ asset_id: "a1", path: "p" });
 });
 
@@ -98,7 +98,7 @@ describe("uploadFile", () => {
       onProgress(0.5);
       onProgress(1);
       void f;
-      return Promise.resolve({ blobId: "b1", reused: false });
+      return Promise.resolve("b1");
     });
     const { row, path } = makeRowAndPath();
     const credited: number[] = [];
@@ -112,8 +112,7 @@ describe("uploadFile", () => {
   });
 
   it("replaces an existing asset at the same path and says whether content matched", async () => {
-    findExistingAssetMock.mockResolvedValue({ asset_id: "old-asset", path: "p" });
-    uploadBlobMock.mockResolvedValue({ blobId: "b1", reused: true });
+    findExistingAssetMock.mockResolvedValue({ asset_id: "old-asset", path: "p", blob: "b1" });
     const { row, path } = makeRowAndPath();
 
     const outcome = await uploadFile(row, file, path, cfg, new Set(), hashJob());
@@ -124,9 +123,8 @@ describe("uploadFile", () => {
     expect(createOrReplaceAssetMock).toHaveBeenCalledWith(cfg, path, "b1", "old-asset", "video/mp4");
   });
 
-  it("says the content was updated when a replacement actually re-transferred bytes", async () => {
-    findExistingAssetMock.mockResolvedValue({ asset_id: "old-asset", path: "p" });
-    uploadBlobMock.mockResolvedValue({ blobId: "b2", reused: false });
+  it("says the content was updated when a replacement has another one", async () => {
+    findExistingAssetMock.mockResolvedValue({ asset_id: "old-asset", path: "p", blob: "b0" });
     const { row, path } = makeRowAndPath();
 
     const outcome = await uploadFile(row, file, path, cfg, new Set(), hashJob());
@@ -191,7 +189,7 @@ describe("uploadFile", () => {
     const active = new Set<AbortController>();
     uploadBlobMock.mockImplementation(() => {
       for (const controller of active) controller.abort();
-      return Promise.resolve({ blobId: "b1", reused: false });
+      return Promise.resolve("b1");
     });
     const { row, path } = makeRowAndPath();
 
@@ -231,6 +229,21 @@ describe("uploadFile", () => {
       expect(statusOf(row)).toBe(UNREADABLE_FILE_MESSAGE);
     }
     expect(diagnoseCorsMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { since: "was changed", name: "NotReadableError", outcome: "error", status: UNREADABLE_FILE_MESSAGE, added: 0 },
+    { since: "is gone", name: "NotFoundError", outcome: "done", status: "", added: 1 },
+  ])("ends as $outcome for a file that $since since it was read", async ({ name, outcome, status, added }) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const local = new File([new Uint8Array(10)], "clip.mp4");
+    vi.spyOn(local, "slice").mockReturnValue({
+      arrayBuffer: () => Promise.reject(new DOMException("no", name)),
+    } as unknown as Blob);
+    const { row, path } = makeRowAndPath();
+    expect(await uploadFile(row, local, path, cfg, new Set(), hashJob())).toBe(outcome);
+    expect(statusOf(row)).toBe(status);
+    expect(createOrReplaceAssetMock).toHaveBeenCalledTimes(added);
   });
 
   it("stops the rest of a file once one of its parts has failed for good", async () => {

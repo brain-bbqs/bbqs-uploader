@@ -122,8 +122,8 @@ describe("createSelectionModel", () => {
     ]);
     model.applyRemote(
       new Map([
-        ["sourcedata/raw/a/same.mp4", 10],
-        ["sourcedata/raw/a/different.mp4", 19],
+        ["sourcedata/raw/a/same.mp4", { size: 10 }],
+        ["sourcedata/raw/a/different.mp4", { size: 19, created: "1970-01-01" }],
       ]),
     );
     expect(model.hasRemote()).toBe(true);
@@ -135,12 +135,29 @@ describe("createSelectionModel", () => {
     expect(model.summary().selectedFiles).toBe(2);
   });
 
+  describe("with a file of the same size", () => {
+    const created = "2025-03-02T10:00:00.123456Z";
+    const HOUR = 3600_000;
+    it.each([
+      { edited: "in the millisecond of the upload", date: Date.parse(created), remote: "uploaded" },
+      { edited: "after the upload", date: Date.parse(created) + 1, remote: "newer" },
+      { edited: "by a clock that is ahead", date: Date.now() + HOUR, remote: "newer" },
+      { edited: "by a clock that is wrong", date: Date.now() + 48 * HOUR, remote: "uploaded" },
+    ])("takes one edited $edited for $remote", ({ date, remote }) => {
+      const model = createSelectionModel();
+      const file = new File(["1;2"], "table.csv", { lastModified: date });
+      model.add(file, "", "sourcedata/raw/table.csv");
+      model.applyRemote(new Map([["sourcedata/raw/table.csv", { size: 3, created }]]));
+      expect(model.get(file)).toMatchObject({ remote, checked: remote === "newer" });
+    });
+  });
+
   it("clearRemote forgets the diff and re-selects files deselected as already-uploaded", () => {
     const { model, files } = modelWith([
       ["a", "same.mp4", 10],
       ["a", "new.mp4", 20],
     ]);
-    model.applyRemote(new Map([["sourcedata/raw/a/same.mp4", 10]]));
+    model.applyRemote(new Map([["sourcedata/raw/a/same.mp4", { size: 10 }]]));
     model.setChecked(files[1], false);
     model.clearRemote();
     expect(model.hasRemote()).toBe(false);
@@ -158,12 +175,12 @@ describe("createSelectionModel", () => {
     ]);
     model.applyRemote(
       new Map([
-        ["sourcedata/raw/a/first.mp4", 10],
-        ["sourcedata/raw/a/both.mp4", 20],
+        ["sourcedata/raw/a/first.mp4", { size: 10 }],
+        ["sourcedata/raw/a/both.mp4", { size: 20 }],
       ]),
     );
     model.setChecked(files[2], false);
-    model.applyRemote(new Map([["sourcedata/raw/a/both.mp4", 20]]));
+    model.applyRemote(new Map([["sourcedata/raw/a/both.mp4", { size: 20 }]]));
     expect(files.map((file) => model.get(file)?.checked)).toEqual([true, false, false]);
     expect(model.get(files[0])?.remote).toBe(null);
   });
@@ -171,7 +188,7 @@ describe("createSelectionModel", () => {
   it("leaves out what the user had deselected before a listing found it on the archive", () => {
     const { model, files } = modelWith([["a", "private.mp4", 10]]);
     model.setChecked(files[0], false);
-    model.applyRemote(new Map([["sourcedata/raw/a/private.mp4", 10]]));
+    model.applyRemote(new Map([["sourcedata/raw/a/private.mp4", { size: 10 }]]));
     model.clearRemote();
     expect(model.get(files[0])?.checked).toBe(false);
   });
@@ -195,7 +212,7 @@ describe("createSelectionModel", () => {
       ["c", "three.mp4", 30],
     ]);
     const all = new Map(
-      ["a/one.mp4", "b/two.mp4", "c/three.mp4"].map((name, i) => [`sourcedata/raw/${name}`, (i + 1) * 10]),
+      ["a/one.mp4", "b/two.mp4", "c/three.mp4"].map((name, i) => [`sourcedata/raw/${name}`, { size: (i + 1) * 10 }]),
     );
     model.applyRemote(all);
     // By a folder's checkbox or "Select none", and by the file's own checkbox.
@@ -260,9 +277,9 @@ describe("createSelectionModel", () => {
     ]);
     model.applyRemote(
       new Map([
-        ["sourcedata/raw/done/one.mp4", 10],
-        ["sourcedata/raw/done/two.mp4", 20],
-        ["sourcedata/raw/mixed/three.mp4", 30],
+        ["sourcedata/raw/done/one.mp4", { size: 10 }],
+        ["sourcedata/raw/done/two.mp4", { size: 20 }],
+        ["sourcedata/raw/mixed/three.mp4", { size: 30 }],
       ]),
     );
     const aggregates = model.dirAggregates();
@@ -288,7 +305,7 @@ describe("createSelectionModel", () => {
   it("does not re-deselect a consumed file when a remote listing arrives late", () => {
     const { model, files } = modelWith([["a", "one.mp4", 10]]);
     model.consumeSelected();
-    model.applyRemote(new Map([["sourcedata/raw/a/one.mp4", 10]]));
+    model.applyRemote(new Map([["sourcedata/raw/a/one.mp4", { size: 10 }]]));
     expect(model.get(files[0])?.remote).toBe("uploaded");
     expect(model.get(files[0])?.checked).toBe(true);
   });

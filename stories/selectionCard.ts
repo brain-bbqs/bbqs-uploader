@@ -14,6 +14,7 @@ import {
   renderSelectionSummary,
 } from "../src/ui/selectionView";
 import type { DroppedFile } from "../src/lib/file-tree";
+import type { RemoteFile } from "../src/lib/remote-listing";
 import { pageElement, partsOf } from "./utils";
 
 export interface SelectionCardOptions {
@@ -21,7 +22,7 @@ export interface SelectionCardOptions {
   /** Starting ignore patterns, e.g. ["*.tmp", "*.log"]. */
   patterns?: string[];
   /** Archive listing keyed by full path ("sourcedata/raw/…"); omit for a no-diff tree. */
-  remote?: Map<string, number>;
+  remote?: Map<string, RemoteFile>;
   /** Called after every selection change (and once on build), e.g. to drive an Upload button. */
   onSummary?: (summary: SelectionSummary) => void;
 }
