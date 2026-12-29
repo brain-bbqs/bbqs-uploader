@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.45
+
+#### 🏠 Internal
+
+- The footer now credits Argos, the service that checks how the app looks after each change. ([#149](https://github.com/brain-bbqs/bbqs-uploader/pull/149))
+
 ## 1.3.44
 
 #### 🐛 Bug Fix
