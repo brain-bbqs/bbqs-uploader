@@ -105,6 +105,35 @@ test("replaces via the server digest fast-path (409) without re-transferring byt
   expect(bytesUploaded).toBe(false);
 });
 
+test("adds two identical files that are uploaded at the same time", async ({ page }) => {
+  await mockUploadApi(page);
+  // The archive knows the content of neither one when they start, and takes it only once.
+  let validations = 0;
+  await page.route(`${API}/uploads/upload-1/validate/`, (route: Route) =>
+    route.fulfill(++validations === 1 ? { json: { blob_id: "blob-1" } } : { status: 409, body: "identical blob" }),
+  );
+  await page.route(`${API}/blobs/digest/`, (route: Route) => route.fulfill({ json: { blob_id: "blob-1" } }));
+  const blobs = new Map<string, string>();
+  page.on("request", (request) => {
+    if (request.method() !== "POST" || request.url() !== `${API}/dandisets/000123/versions/draft/assets/`) return;
+    const { blob_id, metadata } = request.postDataJSON() as { blob_id: string; metadata: { path: string } };
+    blobs.set(metadata.path, blob_id);
+  });
+
+  await seedSignedIn(page);
+  await page.goto("/");
+  await expect(page.locator("#dandiset-single")).toBeVisible();
+  await dropFile(page, [
+    { name: "a.xml", buffer: Buffer.alloc(32) },
+    { name: "b.xml", buffer: Buffer.alloc(32) },
+  ]);
+  await page.locator("#upload-all-btn").click();
+
+  await expect(page.locator("#progress-footer-left")).toHaveText("2 done");
+  expect(blobs.get("sourcedata/raw/dataset/a.xml")).toBe("blob-1");
+  expect(blobs.get("sourcedata/raw/dataset/b.xml")).toBe("blob-1");
+});
+
 test("offers a file that was edited after its upload, although its size is the same, until it is replaced", async ({
   page,
 }) => {

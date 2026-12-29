@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.45
+
+#### 🐛 Bug Fix
+
+- Fixed identical files ending as "Error" when they are uploaded at the same time, for example the same settings file in every session folder ([#148](https://github.com/brain-bbqs/bbqs-uploader/pull/148))
+
 ## 1.3.44
 
 #### 🐛 Bug Fix
