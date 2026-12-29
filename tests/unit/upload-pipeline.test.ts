@@ -98,6 +98,32 @@ describe("uploadBlob", () => {
     expect(uploadPartMock).not.toHaveBeenCalled();
   });
 
+  /** Uploads the file to an archive that refuses with this status what it has received. */
+  function uploadRefused(status: number): Promise<string> {
+    const part = { part_number: 1, size: 10, upload_url: "https://s3.example/p1" };
+    apiFetchMock.mockImplementation((_cfg, path) => {
+      if (path === "/uploads/initialize/") return Promise.resolve({ upload_id: "u1", parts: [part] });
+      if (path === "/uploads/u1/complete/") return Promise.resolve({ complete_url: "https://s3.example/complete" });
+      if (path === "/uploads/u1/validate/") return Promise.reject(new ApiError("refused", status));
+      if (path === "/blobs/digest/") return Promise.resolve({ blob_id: "existing-blob" });
+      throw new Error(`unexpected apiFetch path: ${path}`);
+    });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, text: () => Promise.resolve("") }));
+    return uploadBlob(cfg, file, etag, parts, () => {});
+  }
+
+  it("uses the blob of an identical file that was uploaded at the same time and was faster", async () => {
+    expect(await uploadRefused(409)).toBe("existing-blob");
+    expect(archiveRequests().at(-1)).toEqual([
+      "/blobs/digest/",
+      { method: "POST", json: { algorithm: "dandi:dandi-etag", value: etag } },
+    ]);
+  });
+
+  it("propagates any other refusal of what the archive has received", async () => {
+    await expect(uploadRefused(400)).rejects.toThrow("refused");
+  });
+
   it("counts nothing as sent when it is cancelled before the existing blob is found", async () => {
     const abort = new AbortController();
     apiFetchMock.mockImplementation((_cfg, path) => {

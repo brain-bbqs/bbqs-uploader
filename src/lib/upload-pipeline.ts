@@ -65,10 +65,7 @@ export async function uploadBlob(
       if (current !== etag) return uploadBlob(cfg, file, current, parts, onProgress, signal);
       // The server names the existing blob in the 409's Location header, but that header is
       // not CORS-exposed to cross-origin JS, so look the blob up by digest instead.
-      const blob = await sessionFetch<{ blob_id: string }>(cfg, "/blobs/digest/", {
-        method: "POST",
-        json: { algorithm: "dandi:dandi-etag", value: etag },
-      });
+      const blob = await findBlob(cfg, etag);
       // Nothing was sent, so a file cancelled up to here must not count as sent.
       throwIfInterrupted(signal);
       onProgress(1);
@@ -129,9 +126,19 @@ export async function uploadBlob(
   // What is saved of the file is for going on after an interruption. From here on the archive has this content,
   // or it received something else because the file has changed.
   hash?.forget();
-  const blob = await sessionFetch<{ blob_id: string }>(cfg, `/uploads/${uploadId}/validate/`, { method: "POST" });
+  const validated = sessionFetch<{ blob_id: string }>(cfg, `/uploads/${uploadId}/validate/`, { method: "POST" });
+  // An identical file that was uploaded at the same time may have been faster. The archive has checked the
+  // content of this one, too, before it says so.
+  const blob = await validated.catch((e: unknown) => {
+    if (e instanceof ApiError && e.status === 409) return findBlob(cfg, etag);
+    throw e;
+  });
   onProgress(1);
   return blob.blob_id;
+}
+
+function findBlob(cfg: SessionConfig, etag: string): Promise<{ blob_id: string }> {
+  return sessionFetch(cfg, "/blobs/digest/", { method: "POST", json: { algorithm: "dandi:dandi-etag", value: etag } });
 }
 
 export async function findExistingAsset(cfg: SessionConfig, path: string): Promise<ExistingAsset | null> {
